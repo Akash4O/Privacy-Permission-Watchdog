@@ -19,8 +19,8 @@ import com.privacywatchdog.app.data.SecurityIncidentEntity
 import com.privacywatchdog.app.data.WatchdogSettings
 import com.privacywatchdog.app.data.WhitelistEntity
 import com.privacywatchdog.app.engine.SafetyBlocklist
+import com.privacywatchdog.app.service.WatchdogAccessibilityService
 import com.privacywatchdog.app.service.WatchdogService
-import com.privacywatchdog.app.shizuku.ShizukuStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -35,7 +35,6 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
     private val app = application as WatchdogApplication
     private val dao = app.database.watchdogDao()
 
-    val shizukuStatus: StateFlow<ShizukuStatus> = app.shizukuExecutor.status
     val settings: StateFlow<WatchdogSettings> = app.settingsRepository.settings
 
     val incidents: StateFlow<List<SecurityIncidentEntity>> = dao.observeAllIncidents()
@@ -65,12 +64,15 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
     private val _isIgnoringBatteryOpt = MutableStateFlow(checkBatteryOptimizationIgnored())
     val isIgnoringBatteryOpt: StateFlow<Boolean> = _isIgnoringBatteryOpt.asStateFlow()
 
+    private val _isAccessibilityEnabled = MutableStateFlow(WatchdogAccessibilityService.isEnabled(app))
+    val isAccessibilityEnabled: StateFlow<Boolean> = _isAccessibilityEnabled.asStateFlow()
+
     private val _chatMessages = MutableStateFlow(
         listOf(
             ChatMessage(
                 id = 1L,
                 isUser = false,
-                text = "Ask me anything about your device's background sensor activity, high-risk apps, or privacy status.",
+                text = "Ask me anything about your device's background activity, risky permissions, or privacy status.",
                 engineLabel = null
             )
         )
@@ -96,17 +98,10 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun refreshEnvironment() {
-        app.shizukuExecutor.refreshStatus()
         _hasUsageAccess.value = checkUsageAccess()
         _hasNotificationAccess.value = checkNotificationsEnabled()
         _isIgnoringBatteryOpt.value = checkBatteryOptimizationIgnored()
-    }
-
-    fun requestShizukuPermission() {
-        val sent = app.shizukuExecutor.requestPermission()
-        if (!sent) {
-            _snackbarMessage.value = "Start Shizuku via Wireless Debugging first."
-        }
+        _isAccessibilityEnabled.value = WatchdogAccessibilityService.isEnabled(app)
     }
 
     fun openUsageAccessSettings() {
@@ -131,11 +126,11 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
         runCatching { app.startActivity(intent) }
     }
 
-    fun clearAllLogs() {
-        viewModelScope.launch {
-            dao.deleteAllIncidents()
-            _snackbarMessage.value = "All incident logs cleared."
+    fun openAccessibilitySettings() {
+        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        runCatching { app.startActivity(intent) }
     }
 
     fun toggleWatchdog(enabled: Boolean) {
@@ -150,40 +145,48 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
 
     fun runManualScan() {
         viewModelScope.launch {
-            val status = app.shizukuExecutor.refreshStatus()
-            if (!status.isReady) {
-                _snackbarMessage.value = status.lastError ?: "Shizuku not authorized."
-                return@launch
-            }
-            _snackbarMessage.value = "Scanning background sensor access..."
+            _snackbarMessage.value = "Scanning background activity & high-risk permissions..."
+            val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
             val cfg = settings.value
             val hits = app.sensorMonitor.scanOnce(
+                isScreenOn = power.isInteractive,
                 wakeUpThresholdMinutes = cfg.wakeUpThresholdMinutes,
-                recentWindowMs = 2L * 60_000L
+                includePermissionAudit = true
             )
             var count = 0
             for (hit in hits) {
                 if (app.enforcementEngine.handleViolation(hit) != null) count++
             }
             _snackbarMessage.value = if (count == 0) {
-                "All quiet — no unauthorized background activity."
+                "All quiet — no new privacy issues detected."
             } else {
                 "Detected $count new incident(s)."
             }
         }
     }
 
-    fun approveRestriction(incidentId: Long) {
+    fun autoStopIncident(incidentId: Long) {
         viewModelScope.launch {
-            val ok = app.enforcementEngine.approveRestriction(incidentId)
-            _snackbarMessage.value = if (ok) "Restriction enforced via Shizuku." else "Could not enforce (verify Shizuku)."
+            val started = app.enforcementEngine.autoStopIncident(incidentId)
+            _snackbarMessage.value = if (started) {
+                "Opening App Info to Force Stop..."
+            } else {
+                "Enable Accessibility Auto-Stop in Settings or tap Open App Settings."
+            }
         }
     }
 
-    fun undoRestriction(incidentId: Long) {
+    fun openAppSettings(packageName: String) {
+        val ok = app.enforcementEngine.openAppSettings(packageName)
+        if (!ok) {
+            _snackbarMessage.value = "Could not open App Settings for $packageName."
+        }
+    }
+
+    fun dismissIncident(incidentId: Long) {
         viewModelScope.launch {
-            val ok = app.enforcementEngine.undoRestriction(incidentId, alsoWhitelist = false)
-            _snackbarMessage.value = if (ok) "App restriction undone." else "Restore attempted (verify Shizuku)."
+            app.enforcementEngine.dismissIncident(incidentId)
+            _snackbarMessage.value = "Marked as reviewed."
         }
     }
 
@@ -203,6 +206,13 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
                 app.enforcementEngine.whitelistApp(appInfo.packageName, appInfo.appName)
                 _snackbarMessage.value = "${appInfo.appName} whitelisted."
             }
+        }
+    }
+
+    fun clearAllLogs() {
+        viewModelScope.launch {
+            dao.deleteAllIncidents()
+            _snackbarMessage.value = "All incident logs cleared."
         }
     }
 

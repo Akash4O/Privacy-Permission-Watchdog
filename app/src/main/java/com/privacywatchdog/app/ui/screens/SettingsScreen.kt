@@ -69,6 +69,7 @@ fun SettingsScreen(
     hasUsageAccess: Boolean,
     hasNotificationAccess: Boolean,
     isIgnoringBatteryOpt: Boolean,
+    isAccessibilityEnabled: Boolean,
     onSaveApiKey: (String) -> Unit,
     onSelectModel: (String) -> Unit,
     onTestConnection: (String, String) -> Unit,
@@ -78,6 +79,7 @@ fun SettingsScreen(
     onOpenUsageAccess: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenBatteryOpt: () -> Unit,
+    onOpenAccessibility: () -> Unit,
     onClearAllLogs: () -> Unit,
     onToggleWhitelist: (InstalledAppInfo, Boolean) -> Unit
 ) {
@@ -347,6 +349,11 @@ fun SettingsScreen(
                         label = "Battery Optimization Exemption",
                         granted = isIgnoringBatteryOpt,
                         onClick = onOpenBatteryOpt
+                    )
+                    SettingsShortcutRow(
+                        label = "Accessibility Auto-Stop (Optional)",
+                        granted = isAccessibilityEnabled,
+                        onClick = onOpenAccessibility
                     )
                 }
             }

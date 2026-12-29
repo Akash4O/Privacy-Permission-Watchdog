@@ -222,8 +222,8 @@ class GeminiSecurityAgent(
         val isNight = hour >= 23 || hour < 6
 
         val baseRisk = when (incident.sensorType) {
-            SensorType.RECORD_AUDIO, SensorType.CAMERA -> RiskLevel.HIGH
-            SensorType.FINE_LOCATION, SensorType.COARSE_LOCATION -> RiskLevel.MEDIUM
+            SensorType.RECORD_AUDIO, SensorType.CAMERA, SensorType.BACKGROUND_LOCATION -> RiskLevel.HIGH
+            SensorType.FINE_LOCATION -> RiskLevel.MEDIUM
             SensorType.BG_WAKEUP -> RiskLevel.LOW
             else -> RiskLevel.MEDIUM
         }
@@ -283,7 +283,7 @@ class GeminiSecurityAgent(
                 filtered.filter { it.sensorType == SensorType.CAMERA }
             "location" in q || "gps" in q ->
                 filtered.filter {
-                    it.sensorType == SensorType.FINE_LOCATION || it.sensorType == SensorType.COARSE_LOCATION
+                    it.sensorType == SensorType.FINE_LOCATION || it.sensorType == SensorType.BACKGROUND_LOCATION
                 }
             "wake" in q || "battery" in q ->
                 filtered.filter { it.sensorType == SensorType.BG_WAKEUP }

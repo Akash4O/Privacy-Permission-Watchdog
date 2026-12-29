@@ -1,6 +1,5 @@
 package com.privacywatchdog.app.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -24,10 +23,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -50,7 +49,6 @@ import com.privacywatchdog.app.data.EnforcementTier
 import com.privacywatchdog.app.data.SecurityIncidentEntity
 import com.privacywatchdog.app.data.SensorType
 import com.privacywatchdog.app.data.WatchdogSettings
-import com.privacywatchdog.app.shizuku.ShizukuStatus
 import com.privacywatchdog.app.ui.components.ObsidianCard
 import com.privacywatchdog.app.ui.components.StatusPill
 import com.privacywatchdog.app.ui.components.actionColor
@@ -62,30 +60,28 @@ import com.privacywatchdog.app.ui.theme.ObsidianColors
 
 @Composable
 fun DashboardScreen(
-    shizukuStatus: ShizukuStatus,
     settings: WatchdogSettings,
     hasUsageAccess: Boolean,
     hasNotificationAccess: Boolean,
     isIgnoringBatteryOpt: Boolean,
+    isAccessibilityEnabled: Boolean,
     blockedToday: Int,
     restrictedApps: Int,
     pendingApprovals: Int,
     recentIncidents: List<SecurityIncidentEntity>,
-    onRequestShizuku: () -> Unit,
     onRefreshEnvironment: () -> Unit,
     onOpenUsageAccess: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenBatteryOpt: () -> Unit,
+    onOpenAccessibility: () -> Unit,
     onToggleWatchdog: (Boolean) -> Unit,
     onRunScan: () -> Unit
 ) {
     val activeAccent by animateColorAsState(
-        targetValue = if (settings.isMonitoringEnabled && shizukuStatus.isReady) {
-            ObsidianColors.Emerald
-        } else if (settings.isMonitoringEnabled) {
-            ObsidianColors.Amber
-        } else {
-            ObsidianColors.TextMuted
+        targetValue = when {
+            settings.isMonitoringEnabled && hasUsageAccess -> ObsidianColors.Emerald
+            settings.isMonitoringEnabled -> ObsidianColors.Amber
+            else -> ObsidianColors.TextMuted
         },
         animationSpec = tween(400),
         label = "shield_accent"
@@ -98,6 +94,8 @@ fun DashboardScreen(
         animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
         label = "scale"
     )
+
+    val coreReady = hasUsageAccess && hasNotificationAccess && isIgnoringBatteryOpt
 
     LazyColumn(
         modifier = Modifier
@@ -119,14 +117,14 @@ fun DashboardScreen(
                         color = ObsidianColors.TextPrimary
                     )
                     Text(
-                        text = "Standalone On-Device Sensor Guard",
+                        text = "100% Standalone · Zero Root or PC Setup",
                         style = MaterialTheme.typography.bodySmall,
                         color = ObsidianColors.TextSecondary
                     )
                 }
                 StatusPill(
-                    text = if (shizukuStatus.isReady) "SHIZUKU ON" else "SHIZUKU OFF",
-                    accent = if (shizukuStatus.isReady) ObsidianColors.Emerald else ObsidianColors.Crimson
+                    text = if (coreReady) "HEALTHY" else "SETUP",
+                    accent = if (coreReady) ObsidianColors.Emerald else ObsidianColors.Amber
                 )
             }
         }
@@ -161,8 +159,8 @@ fun DashboardScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = when {
-                                    settings.isMonitoringEnabled && shizukuStatus.isReady -> "Device Protected"
-                                    settings.isMonitoringEnabled -> "Action Needed"
+                                    settings.isMonitoringEnabled && hasUsageAccess -> "Device Protected"
+                                    settings.isMonitoringEnabled -> "Grant Usage Access"
                                     else -> "Monitoring Paused"
                                 },
                                 style = MaterialTheme.typography.titleLarge,
@@ -196,7 +194,7 @@ fun DashboardScreen(
                         ) {
                             Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Scan Now")
+                            Text("Scan & Audit")
                         }
                         OutlinedButton(
                             onClick = onRefreshEnvironment,
@@ -211,100 +209,62 @@ fun DashboardScreen(
             }
         }
 
-        // In-app Shizuku Setup Guide when not running/authorized
+        // Permissions Health Card
         item {
-            AnimatedVisibility(visible = !shizukuStatus.isReady) {
-                ObsidianCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    borderColor = ObsidianColors.Amber.copy(alpha = 0.45f)
+            ObsidianCard(
+                modifier = Modifier.fillMaxWidth(),
+                borderColor = if (coreReady) ObsidianColors.Border else ObsidianColors.Amber.copy(alpha = 0.45f)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Rounded.Terminal,
-                                contentDescription = null,
-                                tint = ObsidianColors.Amber,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Shizuku Setup Guide",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = ObsidianColors.Amber
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = if (!shizukuStatus.isBinderAlive) {
-                                "1. Open Shizuku and enable Wireless Debugging.\n" +
-                                    "2. Pair with your 6-digit Developer Options code.\n" +
-                                    "3. Tap Start in Shizuku, then tap Refresh here."
-                            } else {
-                                "Shizuku is running! Tap Authorize below so Watchdog can monitor sensors and enforce restrictions without root."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ObsidianColors.TextSecondary
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.HealthAndSafety,
+                            contentDescription = null,
+                            tint = if (coreReady) ObsidianColors.Emerald else ObsidianColors.Amber,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        if (shizukuStatus.isBinderAlive && !shizukuStatus.isPermissionGranted) {
-                            Button(
-                                onClick = onRequestShizuku,
-                                colors = ButtonDefaults.buttonColors(containerColor = ObsidianColors.Amber)
-                            ) {
-                                Text("Authorize Shizuku", color = Color.Black)
-                            }
-                        } else {
-                            OutlinedButton(onClick = onRefreshEnvironment) {
-                                Text("Check Shizuku Status")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Permissions & Battery setup shortcuts when anything is missing
-        item {
-            val missingAny = !hasUsageAccess || !hasNotificationAccess || !isIgnoringBatteryOpt
-            AnimatedVisibility(visible = missingAny) {
-                ObsidianCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    borderColor = ObsidianColors.ElectricBlue.copy(alpha = 0.45f)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Recommended Setup Shortcuts",
+                            text = "Permissions Health",
                             style = MaterialTheme.typography.titleSmall,
-                            color = ObsidianColors.ElectricBlue
+                            color = ObsidianColors.TextPrimary
                         )
-                        if (!hasUsageAccess) {
-                            PermissionShortcutRow(
-                                title = "Usage Access",
-                                subtitle = "Detect foreground apps & background wake-ups.",
-                                actionLabel = "Grant",
-                                onClick = onOpenUsageAccess
-                            )
-                        }
-                        if (!hasNotificationAccess) {
-                            PermissionShortcutRow(
-                                title = "Notifications",
-                                subtitle = "Receive alerts & Undo/Approve action buttons.",
-                                actionLabel = "Enable",
-                                onClick = onOpenNotifications
-                            )
-                        }
-                        if (!isIgnoringBatteryOpt) {
-                            PermissionShortcutRow(
-                                title = "Battery Optimization",
-                                subtitle = "Exempt Watchdog so OEMs don't stop monitoring.",
-                                actionLabel = "Exempt",
-                                onClick = onOpenBatteryOpt
-                            )
-                        }
                     }
+                    HealthStatusRow(
+                        title = "Usage Access",
+                        subtitle = "Detect background & screen-off activity",
+                        enabled = hasUsageAccess,
+                        actionLabel = "Grant",
+                        optional = false,
+                        onClick = onOpenUsageAccess
+                    )
+                    HealthStatusRow(
+                        title = "Notifications",
+                        subtitle = "Alerts with 1-tap Open App Settings",
+                        enabled = hasNotificationAccess,
+                        actionLabel = "Enable",
+                        optional = false,
+                        onClick = onOpenNotifications
+                    )
+                    HealthStatusRow(
+                        title = "Battery Unrestricted",
+                        subtitle = "Prevent OEMs from stopping Watchdog",
+                        enabled = isIgnoringBatteryOpt,
+                        actionLabel = "Exempt",
+                        optional = false,
+                        onClick = onOpenBatteryOpt
+                    )
+                    HealthStatusRow(
+                        title = "Accessibility Auto-Stop",
+                        subtitle = "Optional helper for Tier 2 (Settings-only)",
+                        enabled = isAccessibilityEnabled,
+                        actionLabel = "Enable",
+                        optional = true,
+                        onClick = onOpenAccessibility
+                    )
                 }
             }
         }
@@ -315,8 +275,8 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                MetricBox("Blocked Today", blockedToday.toString(), ObsidianColors.Crimson, Modifier.weight(1f))
-                MetricBox("Restricted Apps", restrictedApps.toString(), ObsidianColors.ElectricBlue, Modifier.weight(1f))
+                MetricBox("Auto-Stopped", blockedToday.toString(), ObsidianColors.Crimson, Modifier.weight(1f))
+                MetricBox("Flagged Apps", restrictedApps.toString(), ObsidianColors.ElectricBlue, Modifier.weight(1f))
                 MetricBox("Pending", pendingApprovals.toString(), ObsidianColors.Amber, Modifier.weight(1f))
             }
         }
@@ -365,10 +325,12 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun PermissionShortcutRow(
+private fun HealthStatusRow(
     title: String,
     subtitle: String,
+    enabled: Boolean,
     actionLabel: String,
+    optional: Boolean,
     onClick: () -> Unit
 ) {
     Row(
@@ -388,8 +350,16 @@ private fun PermissionShortcutRow(
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
-        OutlinedButton(onClick = onClick) {
-            Text(actionLabel)
+        if (enabled) {
+            StatusPill("OK", ObsidianColors.Emerald)
+        } else if (optional) {
+            OutlinedButton(onClick = onClick) {
+                Text("Optional")
+            }
+        } else {
+            OutlinedButton(onClick = onClick) {
+                Text(actionLabel)
+            }
         }
     }
 }

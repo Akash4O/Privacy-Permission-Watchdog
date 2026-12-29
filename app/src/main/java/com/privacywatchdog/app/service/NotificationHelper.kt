@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import com.privacywatchdog.app.MainActivity
 import com.privacywatchdog.app.R
@@ -32,7 +34,7 @@ class NotificationHelper(private val context: Context) {
             context.getString(R.string.channel_alerts),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Alerts for unauthorized background sensor access and wake-ups."
+            description = "Alerts for unexpected background activity and high-risk permissions."
             enableVibration(true)
         }
 
@@ -63,101 +65,85 @@ class NotificationHelper(private val context: Context) {
     }
 
     fun updateMonitoringNotification(statusText: String) {
-        manager.notify(MONITORING_ID, buildMonitoringNotification(statusText))
+        runCatching {
+            manager.notify(MONITORING_ID, buildMonitoringNotification(statusText))
+        }
     }
 
-    fun showRestrictedAlert(incident: SecurityIncidentEntity) {
-        val undoIntent = Intent(context, ActionReceiver::class.java).apply {
-            action = ActionReceiver.ACTION_UNDO_AND_WHITELIST
+    fun showAutoStoppedAlert(incident: SecurityIncidentEntity) {
+        val whitelistIntent = Intent(context, ActionReceiver::class.java).apply {
+            action = ActionReceiver.ACTION_WHITELIST_APP
             putExtra(ActionReceiver.EXTRA_INCIDENT_ID, incident.id)
         }
-        val undoPending = PendingIntent.getBroadcast(
+        val whitelistPending = PendingIntent.getBroadcast(
             context,
             incident.id.toInt(),
-            undoIntent,
+            whitelistIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val sensor = SensorType.displayName(incident.sensorType)
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Blocked: ${incident.appName}")
-            .setContentText("Background $sensor restricted via Shizuku.")
+            .setContentTitle("Auto-Stopped: ${incident.appName}")
+            .setContentText("Background activity detected ($sensor).")
             .setStyle(
                 NotificationCompat.BigTextStyle()
-                    .bigText("${incident.appName} accessed $sensor in the background and was placed in restricted standby.")
+                    .bigText("${incident.appName} triggered $sensor monitoring and was Force Stopped via Accessibility.")
             )
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(0, "Undo / Whitelist", undoPending)
+            .addAction(0, "Whitelist", whitelistPending)
             .build()
-        manager.notify(ALERT_BASE_ID + incident.id.toInt(), notification)
+        runCatching { manager.notify(ALERT_BASE_ID + incident.id.toInt(), notification) }
     }
 
-    fun showApprovalAlert(incident: SecurityIncidentEntity) {
-        val approveIntent = Intent(context, ActionReceiver::class.java).apply {
-            action = ActionReceiver.ACTION_APPROVE_RESTRICTION
-            putExtra(ActionReceiver.EXTRA_INCIDENT_ID, incident.id)
+    fun showOneTapActionAlert(incident: SecurityIncidentEntity) {
+        val settingsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", incident.packageName, null)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
-        val approvePending = PendingIntent.getBroadcast(
+        val settingsPending = PendingIntent.getActivity(
             context,
             (incident.id + 10_000).toInt(),
-            approveIntent,
+            settingsIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val dismissIntent = Intent(context, ActionReceiver::class.java).apply {
-            action = ActionReceiver.ACTION_DISMISS_ALERT
+        val whitelistIntent = Intent(context, ActionReceiver::class.java).apply {
+            action = ActionReceiver.ACTION_WHITELIST_APP
             putExtra(ActionReceiver.EXTRA_INCIDENT_ID, incident.id)
         }
-        val dismissPending = PendingIntent.getBroadcast(
+        val whitelistPending = PendingIntent.getBroadcast(
             context,
             (incident.id + 20_000).toInt(),
-            dismissIntent,
+            whitelistIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val sensor = SensorType.displayName(incident.sensorType)
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Review Needed: ${incident.appName}")
-            .setContentText("Background $sensor detected. Tap Approve to restrict.")
+            .setContentTitle("Review: ${incident.appName}")
+            .setContentText("Flagged for $sensor activity. Tap to open App Settings.")
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText("${incident.appName} triggered a $sensor alert. Tap Open App Settings to Force Stop or revoke permissions.")
+            )
+            .setContentIntent(settingsPending)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(0, "Approve", approvePending)
-            .addAction(0, "Dismiss", dismissPending)
+            .addAction(0, "Open App Settings", settingsPending)
+            .addAction(0, "Whitelist", whitelistPending)
             .build()
-        manager.notify(ALERT_BASE_ID + incident.id.toInt(), notification)
+        runCatching { manager.notify(ALERT_BASE_ID + incident.id.toInt(), notification) }
     }
 
     fun cancelAlert(incidentId: Long) {
         manager.cancel(ALERT_BASE_ID + incidentId.toInt())
     }
 
-    fun showBootShizukuReminder() {
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val openPending = PendingIntent.getActivity(
-            context,
-            BOOT_REMINDER_ID,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(context, CHANNEL_MONITORING)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Re-enable Shizuku after reboot")
-            .setContentText("Start Shizuku via Wireless Debugging to resume Privacy Watchdog.")
-            .setContentIntent(openPending)
-            .setAutoCancel(true)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-        runCatching { manager.notify(BOOT_REMINDER_ID, notification) }
-    }
-
     companion object {
         const val CHANNEL_MONITORING = "watchdog_monitoring"
         const val CHANNEL_ALERTS = "watchdog_alerts"
         const val MONITORING_ID = 1001
-        private const val BOOT_REMINDER_ID = 1002
         private const val ALERT_BASE_ID = 2000
     }
 }

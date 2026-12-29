@@ -62,8 +62,10 @@ private enum class AlertFilter(val label: String) {
 @Composable
 fun AlertsScreen(
     incidents: List<SecurityIncidentEntity>,
-    onApprove: (Long) -> Unit,
-    onUndo: (Long) -> Unit,
+    isAccessibilityEnabled: Boolean,
+    onAutoStop: (Long) -> Unit,
+    onOpenAppSettings: (String) -> Unit,
+    onDismiss: (Long) -> Unit,
     onWhitelist: (SecurityIncidentEntity) -> Unit
 ) {
     var activeFilter by remember { mutableStateOf(AlertFilter.ALL) }
@@ -141,8 +143,10 @@ fun AlertsScreen(
             items(filtered, key = { it.id }) { incident ->
                 ExpandableAlertCard(
                     incident = incident,
-                    onApprove = { onApprove(incident.id) },
-                    onUndo = { onUndo(incident.id) },
+                    isAccessibilityEnabled = isAccessibilityEnabled,
+                    onAutoStop = { onAutoStop(incident.id) },
+                    onOpenAppSettings = { onOpenAppSettings(incident.packageName) },
+                    onDismiss = { onDismiss(incident.id) },
                     onWhitelist = { onWhitelist(incident) }
                 )
             }
@@ -155,8 +159,10 @@ fun AlertsScreen(
 @Composable
 private fun ExpandableAlertCard(
     incident: SecurityIncidentEntity,
-    onApprove: () -> Unit,
-    onUndo: () -> Unit,
+    isAccessibilityEnabled: Boolean,
+    onAutoStop: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onDismiss: () -> Unit,
     onWhitelist: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(incident.actionTaken == ActionStatus.PENDING_APPROVAL) }
@@ -245,26 +251,33 @@ private fun ExpandableAlertCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (incident.actionTaken == ActionStatus.PENDING_APPROVAL) {
+                        if (isAccessibilityEnabled && incident.actionTaken == ActionStatus.PENDING_APPROVAL) {
                             Button(
-                                onClick = onApprove,
+                                onClick = onAutoStop,
                                 colors = ButtonDefaults.buttonColors(containerColor = ObsidianColors.Crimson),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Approve Restriction")
+                                Text("Auto-Stop")
                             }
-                        } else if (incident.isRestricted) {
-                            OutlinedButton(
-                                onClick = onUndo,
+                        } else {
+                            Button(
+                                onClick = onOpenAppSettings,
+                                colors = ButtonDefaults.buttonColors(containerColor = ObsidianColors.ElectricBlue),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Undo Restriction")
+                                Text("App Settings")
+                            }
+                        }
+
+                        if (incident.actionTaken == ActionStatus.PENDING_APPROVAL) {
+                            OutlinedButton(onClick = onDismiss) {
+                                Text("Dismiss")
                             }
                         }
 
                         if (incident.actionTaken != ActionStatus.WHITELISTED) {
                             TextButton(onClick = onWhitelist) {
-                                Text("Whitelist App", color = ObsidianColors.Emerald)
+                                Text("Whitelist", color = ObsidianColors.Emerald)
                             }
                         }
                     }

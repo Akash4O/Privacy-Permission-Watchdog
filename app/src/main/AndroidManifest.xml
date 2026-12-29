@@ -10,27 +10,20 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
-    <!-- Post-reboot Shizuku status reminder -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
     <!-- Security alerts (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Background wake-up detection -->
+    <!-- Background & screen-off activity monitoring -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- App labels and searchable whitelist manager -->
+    <!-- High-risk permission audit and searchable whitelist manager -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Shizuku API permission -->
-    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
-
     <queries>
-        <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
@@ -72,7 +65,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Standalone background privacy monitor for unauthorized mic, camera, location access and excessive wake-ups via Shizuku." />
+                android:value="Standalone background privacy monitor for unexpected background/screen-off activity and high-risk permissions using standard Android APIs." />
         </service>
 
         <!-- Internal notification action receiver: strictly NOT exported -->
@@ -81,30 +74,25 @@
             android:enabled="true"
             android:exported="false">
             <intent-filter>
-                <action android:name="com.privacywatchdog.app.ACTION_UNDO_AND_WHITELIST" />
-                <action android:name="com.privacywatchdog.app.ACTION_APPROVE_RESTRICTION" />
+                <action android:name="com.privacywatchdog.app.ACTION_WHITELIST_APP" />
                 <action android:name="com.privacywatchdog.app.ACTION_DISMISS_ALERT" />
             </intent-filter>
         </receiver>
 
-        <!-- Post-reboot reminder receiver (exported required by Android 12+ for OS BOOT_COMPLETED delivery) -->
-        <receiver
-            android:name=".service.BootReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Required by Shizuku to pass privileged binder (protected by system-level permission) -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
+        <!-- Optional hardened AccessibilityService scoped strictly to com.android.settings -->
+        <service
+            android:name=".service.WatchdogAccessibilityService"
             android:enabled="true"
             android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
 
     </application>
 

@@ -4,31 +4,29 @@ enum class EnforcementTier(val value: Int, val label: String, val subtitle: Stri
     LOG_ONLY(
         1,
         "Tier 1 · Log Only",
-        "Record suspicious background events silently without changing app permissions."
+        "Record incidents to the local database and score risk with Gemini AI or offline rules."
     ),
-    AUTO_RESTRICT(
+    AUTO_STOP(
         2,
-        "Tier 2 · Auto-Restrict & Notify",
-        "Revoke background sensor access, set restricted standby, and notify with Undo."
+        "Tier 2 · Auto-Stop (Accessibility)",
+        "Optional. Uses the hardened Settings-only Accessibility helper to Force Stop offending apps automatically. Falls back to Tier 3 if disabled."
     ),
-    REQUIRE_APPROVAL(
+    ALERT_AND_ACTION(
         3,
-        "Tier 3 · Require Approval",
-        "Recommended default. Queue alerts for one-tap review before enforcing restrictions."
+        "Tier 3 · Alert & 1-Tap Action",
+        "Recommended default. Flags incidents with a 1-tap Open App Settings button so you can Force Stop or revoke permissions manually."
     );
 
     companion object {
         fun fromInt(value: Int): EnforcementTier =
-            entries.firstOrNull { it.value == value } ?: REQUIRE_APPROVAL
+            entries.firstOrNull { it.value == value } ?: ALERT_AND_ACTION
     }
 }
 
 object ActionStatus {
     const val LOGGED_ONLY = "LOGGED_ONLY"
-    const val RESTRICTED = "RESTRICTED"
+    const val AUTO_STOPPED = "AUTO_STOPPED"
     const val PENDING_APPROVAL = "PENDING_APPROVAL"
-    const val APPROVED_RESTRICTED = "APPROVED_RESTRICTED"
-    const val UNDONE = "UNDONE"
     const val WHITELISTED = "WHITELISTED"
     const val DISMISSED = "DISMISSED"
 }
@@ -44,17 +42,22 @@ object SensorType {
     const val CAMERA = "CAMERA"
     const val RECORD_AUDIO = "RECORD_AUDIO"
     const val FINE_LOCATION = "FINE_LOCATION"
-    const val COARSE_LOCATION = "COARSE_LOCATION"
+    const val BACKGROUND_LOCATION = "BACKGROUND_LOCATION"
     const val BG_WAKEUP = "BG_WAKEUP"
 
-    val monitoredOps = listOf(CAMERA, RECORD_AUDIO, FINE_LOCATION, COARSE_LOCATION)
+    val dangerousPermissions = mapOf(
+        "android.permission.CAMERA" to CAMERA,
+        "android.permission.RECORD_AUDIO" to RECORD_AUDIO,
+        "android.permission.ACCESS_FINE_LOCATION" to FINE_LOCATION,
+        "android.permission.ACCESS_BACKGROUND_LOCATION" to BACKGROUND_LOCATION
+    )
 
     fun displayName(type: String): String = when (type) {
         CAMERA -> "Camera"
         RECORD_AUDIO -> "Microphone"
         FINE_LOCATION -> "Fine Location"
-        COARSE_LOCATION -> "Coarse Location"
-        BG_WAKEUP -> "Wake-Up"
+        BACKGROUND_LOCATION -> "Background Location"
+        BG_WAKEUP -> "Background Wake-Up"
         else -> type
     }
 }

@@ -25,8 +25,7 @@ object SafetyBlocklist {
         "com.google.android.dialer",
         "com.miui.securitycenter",
         "com.miui.home",
-        "com.miui.powerkeeper",
-        "moe.shizuku.privileged.api"
+        "com.miui.powerkeeper"
     )
 
     private val protectedPrefixes = listOf(

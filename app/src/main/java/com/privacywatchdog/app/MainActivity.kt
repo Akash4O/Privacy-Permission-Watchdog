@@ -104,11 +104,11 @@ private fun WatchdogConsole(viewModel: WatchdogViewModel) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val hasUsageAccess by viewModel.hasUsageAccess.collectAsStateWithLifecycle()
     val hasNotificationAccess by viewModel.hasNotificationAccess.collectAsStateWithLifecycle()
     val isIgnoringBatteryOpt by viewModel.isIgnoringBatteryOpt.collectAsStateWithLifecycle()
+    val isAccessibilityEnabled by viewModel.isAccessibilityEnabled.collectAsStateWithLifecycle()
     val incidents by viewModel.incidents.collectAsStateWithLifecycle()
     val blockedToday by viewModel.blockedToday.collectAsStateWithLifecycle()
     val restrictedApps by viewModel.restrictedApps.collectAsStateWithLifecycle()
@@ -171,27 +171,29 @@ private fun WatchdogConsole(viewModel: WatchdogViewModel) {
         Box(modifier = Modifier.padding(innerPadding)) {
             when (selectedTab) {
                 0 -> DashboardScreen(
-                    shizukuStatus = shizukuStatus,
                     settings = settings,
                     hasUsageAccess = hasUsageAccess,
                     hasNotificationAccess = hasNotificationAccess,
                     isIgnoringBatteryOpt = isIgnoringBatteryOpt,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
                     blockedToday = blockedToday,
                     restrictedApps = restrictedApps,
                     pendingApprovals = pendingCount,
                     recentIncidents = incidents,
-                    onRequestShizuku = viewModel::requestShizukuPermission,
                     onRefreshEnvironment = viewModel::refreshEnvironment,
                     onOpenUsageAccess = viewModel::openUsageAccessSettings,
                     onOpenNotifications = viewModel::openNotificationSettings,
                     onOpenBatteryOpt = viewModel::openBatteryOptimizationSettings,
+                    onOpenAccessibility = viewModel::openAccessibilitySettings,
                     onToggleWatchdog = viewModel::toggleWatchdog,
                     onRunScan = viewModel::runManualScan
                 )
                 1 -> AlertsScreen(
                     incidents = incidents,
-                    onApprove = viewModel::approveRestriction,
-                    onUndo = viewModel::undoRestriction,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
+                    onAutoStop = viewModel::autoStopIncident,
+                    onOpenAppSettings = viewModel::openAppSettings,
+                    onDismiss = viewModel::dismissIncident,
                     onWhitelist = viewModel::whitelistFromIncident
                 )
                 2 -> AiAdvisorScreen(
@@ -211,6 +213,7 @@ private fun WatchdogConsole(viewModel: WatchdogViewModel) {
                     hasUsageAccess = hasUsageAccess,
                     hasNotificationAccess = hasNotificationAccess,
                     isIgnoringBatteryOpt = isIgnoringBatteryOpt,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
                     onSaveApiKey = viewModel::saveGeminiKey,
                     onSelectModel = viewModel::updateGeminiModel,
                     onTestConnection = viewModel::testGeminiConnection,
@@ -220,6 +223,7 @@ private fun WatchdogConsole(viewModel: WatchdogViewModel) {
                     onOpenUsageAccess = viewModel::openUsageAccessSettings,
                     onOpenNotifications = viewModel::openNotificationSettings,
                     onOpenBatteryOpt = viewModel::openBatteryOptimizationSettings,
+                    onOpenAccessibility = viewModel::openAccessibilitySettings,
                     onClearAllLogs = viewModel::clearAllLogs,
                     onToggleWhitelist = viewModel::toggleWhitelistApp
                 )

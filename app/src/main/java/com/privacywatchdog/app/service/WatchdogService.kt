@@ -19,8 +19,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Persistent foreground service (`android:exported="false"`).
- * Implements adaptive polling: 60s when screen is on, 4 min when screen is off.
+ * 100% standalone persistent foreground service (`android:exported="false"`).
+ * Uses standard Android APIs (`UsageStatsManager` + `PackageManager`) with adaptive polling:
+ * 60s when screen is on, 4 min when screen is off.
  */
 class WatchdogService : Service() {
 
@@ -37,7 +38,7 @@ class WatchdogService : Service() {
             return START_NOT_STICKY
         }
 
-        val notification = app.notificationHelper.buildMonitoringNotification("Starting sensor guard...")
+        val notification = app.notificationHelper.buildMonitoringNotification("Starting standalone monitor...")
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         } else {
@@ -55,10 +56,11 @@ class WatchdogService : Service() {
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
 
         pollingJob = scope.launch {
-            // Log retention: automatically prune incidents older than 30 days on service startup
+            // Log retention: automatically purge incidents older than 30 days on service startup
             val retentionCutoffMs = System.currentTimeMillis() - LOG_RETENTION_DAYS * 86_400_000L
             runCatching { app.database.watchdogDao().deleteOlderThan(retentionCutoffMs) }
 
+            var cycleCount = 0
             while (isActive) {
                 val cfg = app.settingsRepository.settings.value
                 val isScreenOn = powerManager.isInteractive
@@ -68,35 +70,32 @@ class WatchdogService : Service() {
                     else -> SCREEN_OFF_INTERVAL_MS
                 }
 
-                val status = app.shizukuExecutor.refreshStatus()
-                if (!status.isReady) {
-                    app.notificationHelper.updateMonitoringNotification(
-                        if (!status.isBinderAlive) "Waiting for Shizuku..."
-                        else "Authorize Shizuku to resume monitoring"
+                // Audit installed high-risk permissions on startup and periodically (every 30 cycles)
+                val doAudit = cycleCount == 0 || (isScreenOn && cycleCount % 30 == 0)
+                cycleCount++
+
+                val violations = runCatching {
+                    app.sensorMonitor.scanOnce(
+                        isScreenOn = isScreenOn,
+                        wakeUpThresholdMinutes = cfg.wakeUpThresholdMinutes,
+                        includePermissionAudit = doAudit
                     )
-                } else {
-                    val violations = runCatching {
-                        app.sensorMonitor.scanOnce(
-                            wakeUpThresholdMinutes = cfg.wakeUpThresholdMinutes,
-                            recentWindowMs = intervalMs * 2L
-                        )
-                    }.getOrDefault(emptyList())
+                }.getOrDefault(emptyList())
 
-                    var handled = 0
-                    for (v in violations) {
-                        if (app.enforcementEngine.handleViolation(v) != null) {
-                            handled++
-                        }
+                var handled = 0
+                for (v in violations) {
+                    if (app.enforcementEngine.handleViolation(v) != null) {
+                        handled++
                     }
-
-                    val cadence = if (intervalMs == SCREEN_OFF_INTERVAL_MS) "4m eco" else "60s"
-                    val msg = if (handled > 0) {
-                        "Protected ($cadence) · $handled new alert(s)"
-                    } else {
-                        "Protected ($cadence) · Guarding mic, camera & location"
-                    }
-                    app.notificationHelper.updateMonitoringNotification(msg)
                 }
+
+                val cadence = if (intervalMs == SCREEN_OFF_INTERVAL_MS) "4m eco" else "60s"
+                val msg = if (handled > 0) {
+                    "Protected ($cadence) · $handled new alert(s)"
+                } else {
+                    "Protected ($cadence) · Monitoring background activity"
+                }
+                app.notificationHelper.updateMonitoringNotification(msg)
 
                 delay(intervalMs)
             }

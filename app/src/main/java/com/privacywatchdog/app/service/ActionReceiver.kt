@@ -23,10 +23,16 @@ class ActionReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 when (intent.action) {
-                    ACTION_UNDO_AND_WHITELIST ->
-                        app.enforcementEngine.undoRestriction(incidentId, alsoWhitelist = true)
-                    ACTION_APPROVE_RESTRICTION ->
-                        app.enforcementEngine.approveRestriction(incidentId)
+                    ACTION_WHITELIST_APP -> {
+                        val incident = app.database.watchdogDao().getIncidentById(incidentId)
+                        if (incident != null) {
+                            app.enforcementEngine.whitelistApp(
+                                packageName = incident.packageName,
+                                appName = incident.appName,
+                                incidentId = incident.id
+                            )
+                        }
+                    }
                     ACTION_DISMISS_ALERT ->
                         app.enforcementEngine.dismissIncident(incidentId)
                 }
@@ -37,8 +43,7 @@ class ActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_UNDO_AND_WHITELIST = "com.privacywatchdog.app.ACTION_UNDO_AND_WHITELIST"
-        const val ACTION_APPROVE_RESTRICTION = "com.privacywatchdog.app.ACTION_APPROVE_RESTRICTION"
+        const val ACTION_WHITELIST_APP = "com.privacywatchdog.app.ACTION_WHITELIST_APP"
         const val ACTION_DISMISS_ALERT = "com.privacywatchdog.app.ACTION_DISMISS_ALERT"
         const val EXTRA_INCIDENT_ID = "extra_incident_id"
     }

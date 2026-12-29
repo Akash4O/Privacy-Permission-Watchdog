@@ -3,245 +3,242 @@ package com.privacywatchdog.app.engine
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import com.privacywatchdog.app.data.DetectedViolation
 import com.privacywatchdog.app.data.SensorType
 import com.privacywatchdog.app.data.WatchdogDao
-import com.privacywatchdog.app.shizuku.ShizukuExecutor
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Monitors minimal metadata only (`package_name`, `app_name`, `sensor_type`, `timestamp`, `duration`)
- * using ONLY allowlisted Shizuku queries and Android `UsageStatsManager`.
+ * 100% standalone privacy monitor using ONLY standard Android APIs:
+ *  1. `UsageStatsManager` for unexpected background & screen-off activity.
+ *  2. `PackageManager` for auditing high-risk granted permissions
+ *     (`CAMERA`, `RECORD_AUDIO`, `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`).
+ *
+ * Minimal metadata only — never reads notification text, messages, or screen content.
  */
 class SensorMonitor(
     private val context: Context,
-    private val dao: WatchdogDao,
-    private val shizukuExecutor: ShizukuExecutor
+    private val dao: WatchdogDao
 ) {
 
     private val alertCooldowns = ConcurrentHashMap<String, Long>()
 
     suspend fun scanOnce(
+        isScreenOn: Boolean,
         wakeUpThresholdMinutes: Int,
-        recentWindowMs: Long
+        includePermissionAudit: Boolean = false
     ): List<DetectedViolation> {
         val now = System.currentTimeMillis()
         val whitelisted = dao.getWhitelistedPackages().toSet()
-        val foregroundPkg = resolveForegroundPackage(now)
         val violations = mutableListOf<DetectedViolation>()
 
-        // 1. Background sensor access via allowlisted `dumpsys appops --op <OP>`
-        for (op in SensorType.monitoredOps) {
-            val res = shizukuExecutor.dumpsysAppOps(op)
-            if (!res.isSuccess || res.stdout.isBlank()) continue
+        // 1. Background & screen-off activity detection via UsageStatsManager
+        violations += scanUsageActivity(
+            now = now,
+            isScreenOn = isScreenOn,
+            wakeUpThresholdMinutes = wakeUpThresholdMinutes,
+            whitelisted = whitelisted
+        )
 
-            val hits = parseAppOpsDump(res.stdout, op, recentWindowMs)
-            for (hit in hits) {
-                val pkg = hit.packageName
-                if (pkg == foregroundPkg) continue
-                if (pkg in whitelisted) continue
-                if (SafetyBlocklist.isProtected(context, pkg)) continue
-                if (!shouldEmitAlert(pkg, op, now, SENSOR_COOLDOWN_MS)) continue
-
-                violations.add(
-                    DetectedViolation(
-                        packageName = pkg,
-                        appName = resolveAppLabel(pkg),
-                        sensorType = op,
-                        timestampMs = now,
-                        durationSeconds = hit.durationSeconds
-                    )
-                )
-            }
-        }
-
-        // 2. Excessive background wake-ups via `UsageStatsManager` + `dumpsys activity processes`
-        val thresholdMs = wakeUpThresholdMinutes * 60_000L
-        val lastLeftFg = queryLastForegroundTimestamps(now, lookbackMs = 6L * 60 * 60 * 1000L)
-        if (lastLeftFg.isNotEmpty()) {
-            val procRes = shizukuExecutor.dumpsysActivityProcesses()
-            if (procRes.isSuccess && procRes.stdout.isNotBlank()) {
-                val activeBgPkgs = parseActiveBackgroundProcesses(procRes.stdout)
-                for (pkg in activeBgPkgs) {
-                    if (pkg == foregroundPkg) continue
-                    if (pkg in whitelisted) continue
-                    if (SafetyBlocklist.isProtected(context, pkg)) continue
-
-                    val leftAt = lastLeftFg[pkg] ?: continue
-                    val bgMs = now - leftAt
-                    if (bgMs < thresholdMs) continue
-                    if (!shouldEmitAlert(pkg, SensorType.BG_WAKEUP, now, WAKEUP_COOLDOWN_MS)) continue
-
-                    violations.add(
-                        DetectedViolation(
-                            packageName = pkg,
-                            appName = resolveAppLabel(pkg),
-                            sensorType = SensorType.BG_WAKEUP,
-                            timestampMs = now,
-                            durationSeconds = (bgMs / 1000L).toInt()
-                        )
-                    )
-                }
-            }
+        // 2. High-risk permission audit via PackageManager (manual scan or periodic screen-on pass)
+        if (includePermissionAudit) {
+            violations += auditHighRiskPermissions(now = now, whitelisted = whitelisted)
         }
 
         return violations
     }
 
-    private fun resolveForegroundPackage(now: Long): String? {
+    private fun scanUsageActivity(
+        now: Long,
+        isScreenOn: Boolean,
+        wakeUpThresholdMinutes: Int,
+        whitelisted: Set<String>
+    ): List<DetectedViolation> {
+        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+            ?: return emptyList()
+
+        val lookbackMs = 6L * 60L * 60L * 1000L
+        val events = runCatching { usm.queryEvents(now - lookbackMs, now) }.getOrNull()
+            ?: return emptyList()
+
+        val thresholdMs = wakeUpThresholdMinutes * 60_000L
+        val event = UsageEvents.Event()
+        var latestFgPkg: String? = null
+        var latestFgTime = 0L
+
+        val lastResumed = mutableMapOf<String, Long>()
+        val lastStopped = mutableMapOf<String, Long>()
+        val activeBgServiceStart = mutableMapOf<String, Long>()
+        val screenOffActivity = mutableSetOf<String>()
+        var screenInteractive = isScreenOn
+
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val pkg = event.packageName ?: continue
+
+            when (event.eventType) {
+                UsageEvents.Event.SCREEN_INTERACTIVE -> screenInteractive = true
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> screenInteractive = false
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    lastResumed[pkg] = event.timeStamp
+                    if (screenInteractive && event.timeStamp >= latestFgTime) {
+                        latestFgTime = event.timeStamp
+                        latestFgPkg = pkg
+                    }
+                    if (!screenInteractive && (now - event.timeStamp) <= SCREEN_OFF_RECENT_WINDOW_MS) {
+                        screenOffActivity.add(pkg)
+                    }
+                }
+                UsageEvents.Event.ACTIVITY_PAUSED,
+                UsageEvents.Event.ACTIVITY_STOPPED -> {
+                    lastStopped[pkg] = event.timeStamp
+                }
+                UsageEvents.Event.FOREGROUND_SERVICE_START -> {
+                    activeBgServiceStart[pkg] = event.timeStamp
+                    if (!screenInteractive && (now - event.timeStamp) <= SCREEN_OFF_RECENT_WINDOW_MS) {
+                        screenOffActivity.add(pkg)
+                    }
+                }
+                UsageEvents.Event.FOREGROUND_SERVICE_STOP -> {
+                    activeBgServiceStart.remove(pkg)
+                }
+            }
+        }
+
+        val candidates = mutableSetOf<String>()
+        candidates.addAll(screenOffActivity)
+        candidates.addAll(activeBgServiceStart.keys)
+
+        // Also check UsageStats for apps with recent usage while screen is off
+        val statsMap = runCatching {
+            usm.queryAndAggregateUsageStats(now - lookbackMs, now)
+        }.getOrDefault(emptyMap())
+
+        val violations = mutableListOf<DetectedViolation>()
+        for (pkg in candidates) {
+            if (isScreenOn && pkg == latestFgPkg) continue
+            if (pkg in whitelisted) continue
+            if (SafetyBlocklist.isProtected(context, pkg)) continue
+            if (!isUserApp(pkg)) continue
+
+            val fgsStart = activeBgServiceStart[pkg]
+            val stoppedAt = lastStopped[pkg] ?: 0L
+            val resumedAt = lastResumed[pkg] ?: 0L
+            val wasScreenOff = pkg in screenOffActivity
+
+            val durationMs = when {
+                fgsStart != null && fgsStart >= stoppedAt -> now - fgsStart
+                stoppedAt > resumedAt -> now - stoppedAt
+                else -> statsMap[pkg]?.totalTimeInForeground ?: 0L
+            }.coerceAtLeast(0L)
+
+            val exceededThreshold = fgsStart != null && durationMs >= thresholdMs
+            if (!wasScreenOff && !exceededThreshold) continue
+
+            // Attribute to the highest-risk granted dangerous permission if held, else BG_WAKEUP
+            val grantedSensors = getGrantedHighRiskSensors(pkg)
+            val sensorType = pickHighestRiskSensor(grantedSensors) ?: SensorType.BG_WAKEUP
+
+            if (!shouldEmit(pkg, sensorType, now)) continue
+
+            violations.add(
+                DetectedViolation(
+                    packageName = pkg,
+                    appName = resolveAppLabel(pkg),
+                    sensorType = sensorType,
+                    timestampMs = now,
+                    durationSeconds = (durationMs / 1000L).toInt().coerceAtLeast(1)
+                )
+            )
+        }
+        return violations
+    }
+
+    fun auditHighRiskPermissions(
+        now: Long = System.currentTimeMillis(),
+        whitelisted: Set<String>
+    ): List<DetectedViolation> {
+        val pm = context.packageManager
+        val violations = mutableListOf<DetectedViolation>()
+
+        val apps = runCatching {
+            pm.getInstalledApplications(PackageManager.GET_META_DATA)
+        }.getOrDefault(emptyList())
+
+        for (info in apps) {
+            val pkg = info.packageName
+            if ((info.flags and ApplicationInfo.FLAG_SYSTEM) != 0) continue
+            if (pkg in whitelisted) continue
+            if (SafetyBlocklist.isProtected(context, pkg)) continue
+
+            val appName = runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(pkg)
+            val granted = getGrantedHighRiskSensors(pkg)
+            if (granted.isEmpty()) continue
+
+            val unusual = isSuspiciousCategory(pkg, appName)
+            val hasBackgroundLoc = SensorType.BACKGROUND_LOCATION in granted
+
+            val flaggedSensor = when {
+                hasBackgroundLoc && unusual -> SensorType.BACKGROUND_LOCATION
+                unusual && SensorType.RECORD_AUDIO in granted -> SensorType.RECORD_AUDIO
+                unusual && SensorType.CAMERA in granted -> SensorType.CAMERA
+                unusual && SensorType.FINE_LOCATION in granted -> SensorType.FINE_LOCATION
+                hasBackgroundLoc -> SensorType.BACKGROUND_LOCATION
+                else -> null
+            } ?: continue
+
+            if (!shouldEmit(pkg, flaggedSensor, now)) continue
+
+            violations.add(
+                DetectedViolation(
+                    packageName = pkg,
+                    appName = appName,
+                    sensorType = flaggedSensor,
+                    timestampMs = now,
+                    durationSeconds = 0
+                )
+            )
+        }
+        return violations
+    }
+
+    private fun getGrantedHighRiskSensors(packageName: String): List<String> {
+        val pm = context.packageManager
+        return SensorType.dangerousPermissions.entries
+            .filter { (permission, _) ->
+                runCatching {
+                    pm.checkPermission(permission, packageName) == PackageManager.PERMISSION_GRANTED
+                }.getOrDefault(false)
+            }
+            .map { it.value }
+    }
+
+    private fun pickHighestRiskSensor(sensors: List<String>): String? = when {
+        SensorType.RECORD_AUDIO in sensors -> SensorType.RECORD_AUDIO
+        SensorType.CAMERA in sensors -> SensorType.CAMERA
+        SensorType.BACKGROUND_LOCATION in sensors -> SensorType.BACKGROUND_LOCATION
+        SensorType.FINE_LOCATION in sensors -> SensorType.FINE_LOCATION
+        else -> null
+    }
+
+    private fun isSuspiciousCategory(packageName: String, appName: String): Boolean {
+        val haystack = "$packageName $appName".lowercase()
+        return UNUSUAL_PERMISSION_KEYWORDS.any { it in haystack }
+    }
+
+    private fun isUserApp(packageName: String): Boolean {
         return runCatching {
-            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-                ?: return null
-            val events = usm.queryEvents(now - 2L * 60 * 60 * 1000L, now)
-            val event = UsageEvents.Event()
-            var latestPkg: String? = null
-            var latestTime = 0L
-            while (events.hasNextEvent()) {
-                events.getNextEvent(event)
-                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED && event.timeStamp >= latestTime) {
-                    latestTime = event.timeStamp
-                    latestPkg = event.packageName
-                }
-            }
-            latestPkg
-        }.getOrNull()
+            val info = context.packageManager.getApplicationInfo(packageName, 0)
+            (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0
+        }.getOrDefault(false)
     }
 
-    private fun queryLastForegroundTimestamps(now: Long, lookbackMs: Long): Map<String, Long> {
-        val lastPaused = mutableMapOf<String, Long>()
-        runCatching {
-            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-                ?: return emptyMap()
-            val events = usm.queryEvents(now - lookbackMs, now)
-            val event = UsageEvents.Event()
-            while (events.hasNextEvent()) {
-                events.getNextEvent(event)
-                when (event.eventType) {
-                    UsageEvents.Event.ACTIVITY_PAUSED,
-                    UsageEvents.Event.ACTIVITY_STOPPED -> {
-                        val prev = lastPaused[event.packageName] ?: 0L
-                        if (event.timeStamp > prev) {
-                            lastPaused[event.packageName] = event.timeStamp
-                        }
-                    }
-                    UsageEvents.Event.ACTIVITY_RESUMED -> lastPaused.remove(event.packageName)
-                }
-            }
-        }
-        return lastPaused
-    }
-
-    private fun parseAppOpsDump(
-        output: String,
-        targetOp: String,
-        recentWindowMs: Long
-    ): List<AppOpHit> {
-        val hits = mutableListOf<AppOpHit>()
-        var currentPkg: String? = null
-        var inTargetOp = false
-        var currentMode = "unknown"
-
-        for (rawLine in output.lineSequence()) {
-            val line = rawLine.trim()
-            if (line.isEmpty()) continue
-
-            PACKAGE_HEADER_REGEX.find(line)?.let { match ->
-                currentPkg = match.groupValues[1]
-                inTargetOp = false
-                currentMode = "unknown"
-                return@let
-            }
-
-            if (line.startsWith("$targetOp (")) {
-                inTargetOp = true
-                currentMode = OP_MODE_REGEX.find(line)?.groupValues?.getOrNull(1) ?: "allow"
-                continue
-            } else if (OTHER_OP_HEADER_REGEX.matches(line) && !line.startsWith(targetOp)) {
-                inTargetOp = false
-                continue
-            }
-
-            val pkg = currentPkg ?: continue
-            if (!inTargetOp || currentMode == "ignore" || currentMode == "deny") continue
-
-            if (line.contains("running", ignoreCase = true) || line.contains("Running start", ignoreCase = true)) {
-                hits.add(AppOpHit(packageName = pkg, durationSeconds = 30))
-                continue
-            }
-
-            if (line.startsWith("Access:") || line.startsWith("time=")) {
-                val stateTag = STATE_TAG_REGEX.find(line)?.groupValues?.getOrNull(1)
-                val isBgState = stateTag != null && BACKGROUND_TAGS.any { stateTag.startsWith(it) }
-                val ageMs = RELATIVE_AGE_REGEX.find(line)?.groupValues?.getOrNull(1)
-                    ?.let(::parseDurationToMs)
-                val durationMs = DURATION_REGEX.find(line)?.groupValues?.getOrNull(1)
-                    ?.let(::parseDurationToMs) ?: 5_000L
-
-                if (ageMs != null && ageMs <= recentWindowMs && (isBgState || stateTag == null)) {
-                    hits.add(
-                        AppOpHit(
-                            packageName = pkg,
-                            durationSeconds = (durationMs / 1000L).toInt().coerceAtLeast(1)
-                        )
-                    )
-                }
-            }
-        }
-        return hits.distinctBy { it.packageName }
-    }
-
-    private fun parseActiveBackgroundProcesses(output: String): Set<String> {
-        val packages = mutableSetOf<String>()
-        var currentPkg: String? = null
-        var isForegroundOrVisible = false
-
-        for (rawLine in output.lineSequence()) {
-            val line = rawLine.trim()
-            if (line.startsWith("*APP*") || line.startsWith("*PERS*")) {
-                currentPkg = PROCESS_RECORD_REGEX.find(line)?.groupValues?.getOrNull(1)?.substringBefore(':')
-                isForegroundOrVisible = false
-            } else if (currentPkg != null) {
-                if (line.contains("curProcState=") || line.contains("setProcState=")) {
-                    if (line.contains("TOP ") || line.contains("FGS ")) {
-                        isForegroundOrVisible = true
-                    }
-                }
-                if (line.contains("hasStartedServices=true") ||
-                    line.contains("executingServices=") ||
-                    line.contains("curSchedGroup=2")
-                ) {
-                    if (!isForegroundOrVisible) {
-                        packages.add(currentPkg)
-                    }
-                }
-            }
-        }
-        return packages
-    }
-
-    private fun parseDurationToMs(token: String): Long? {
-        var total = 0L
-        var matched = false
-        DURATION_PART_REGEX.findAll(token).forEach { part ->
-            matched = true
-            val amount = part.groupValues[1].toLongOrNull() ?: 0L
-            total += when (part.groupValues[2]) {
-                "d" -> amount * 86_400_000L
-                "h" -> amount * 3_600_000L
-                "m" -> amount * 60_000L
-                "s" -> amount * 1_000L
-                "ms" -> amount
-                else -> 0L
-            }
-        }
-        return if (matched) total else null
-    }
-
-    private fun shouldEmitAlert(pkg: String, sensor: String, now: Long, cooldownMs: Long): Boolean {
-        val key = "$pkg::$sensor"
+    private fun shouldEmit(pkg: String, sensorType: String, now: Long): Boolean {
+        val key = "$pkg::$sensorType"
         val last = alertCooldowns[key] ?: 0L
-        if (now - last < cooldownMs) return false
+        if (now - last < COOLDOWN_MS) return false
         alertCooldowns[key] = now
         return true
     }
@@ -254,20 +251,13 @@ class SensorMonitor(
         }.getOrDefault(packageName)
     }
 
-    private data class AppOpHit(val packageName: String, val durationSeconds: Int)
-
     companion object {
-        private const val SENSOR_COOLDOWN_MS = 15 * 60 * 1000L
-        private const val WAKEUP_COOLDOWN_MS = 15 * 60 * 1000L
+        private const val COOLDOWN_MS = 15L * 60L * 1000L
+        private const val SCREEN_OFF_RECENT_WINDOW_MS = 10L * 60L * 1000L
 
-        private val BACKGROUND_TAGS = listOf("bg", "cch", "svc", "bfgs")
-        private val PACKAGE_HEADER_REGEX = Regex("^Package\\s+([a-zA-Z0-9._]+):")
-        private val OP_MODE_REGEX = Regex("\\(([a-zA-Z_]+)\\):")
-        private val OTHER_OP_HEADER_REGEX = Regex("^[A-Z0-9_]+\\s+\\([a-zA-Z_]+\\):.*")
-        private val STATE_TAG_REGEX = Regex("\\[([a-zA-Z0-9_-]+)]")
-        private val RELATIVE_AGE_REGEX = Regex("(?:\\(-|time=-\\+|time=-|\\+)([0-9dhms]+)")
-        private val DURATION_REGEX = Regex("duration=\\+?([0-9dhms]+)")
-        private val DURATION_PART_REGEX = Regex("(\\d+)(ms|d|h|m|s)")
-        private val PROCESS_RECORD_REGEX = Regex("\\d+:([a-zA-Z0-9._:]+)/")
+        private val UNUSUAL_PERMISSION_KEYWORDS = listOf(
+            "flashlight", "torch", "calculator", "calc", "wallpaper", "cleaner",
+            "booster", "compass", "game", "puzzle", "ludo", "clock", "notes", "keyboard"
+        )
     }
 }

@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class WatchdogSettings(
-    val defaultEnforcementTier: Int = EnforcementTier.REQUIRE_APPROVAL.value,
+    val defaultEnforcementTier: Int = EnforcementTier.ALERT_AND_ACTION.value,
     val adaptivePollingEnabled: Boolean = true,
     val wakeUpThresholdMinutes: Int = 10,
     val isMonitoringEnabled: Boolean = false,
@@ -64,7 +64,7 @@ class SettingsRepository(context: Context) {
         return WatchdogSettings(
             defaultEnforcementTier = prefs.getInt(
                 KEY_DEFAULT_TIER,
-                EnforcementTier.REQUIRE_APPROVAL.value
+                EnforcementTier.ALERT_AND_ACTION.value
             ).coerceIn(1, 3),
             adaptivePollingEnabled = prefs.getBoolean(KEY_ADAPTIVE_POLLING, true),
             wakeUpThresholdMinutes = prefs.getInt(KEY_WAKEUP_THRESHOLD, 10).coerceIn(2, 120),

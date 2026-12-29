@@ -2,4 +2,5 @@
     <string name="app_name">Privacy Watchdog</string>
     <string name="channel_monitoring">Watchdog Monitoring</string>
     <string name="channel_alerts">Security Alerts</string>
+    <string name="accessibility_service_description">Optional Auto-Stop helper scoped strictly to Android Settings (com.android.settings). When Tier 2 Auto-Stop triggers for an offending app, it taps Force Stop → OK on that app\'s Settings page and immediately returns. It never reads any other app\'s screen, messages, or notifications.</string>
 </resources>

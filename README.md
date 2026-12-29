@@ -1,60 +1,44 @@
-# Privacy & Permission Watchdog (Standalone Android App)
+# Privacy & Permission Watchdog (100% Standalone Android App)
 
-A standalone, root-free Android security console built with **Kotlin**, **Jetpack Compose (Material 3)**, **Shizuku**, **Room**, **EncryptedSharedPreferences**, and direct on-device **Gemini API** integration — **no external backend or PC server required**.
-
----
-
-## Features
-- **Background Sensor Detection:** Monitors `CAMERA`, `RECORD_AUDIO`, `FINE_LOCATION`, and `COARSE_LOCATION` via hardened, allowlisted Shizuku `dumpsys appops` calls.
-- **Rogue Wake-Up Detection:** Combines `UsageStatsManager` with `dumpsys activity processes` to flag non-whitelisted apps staying active in the background past your threshold (default: 10 min).
-- **Adaptive Polling:** Polls every **60 seconds** while the screen is on and slows down to **4 minutes** while the screen is off to save battery.
-- **3-Tier Enforcement Engine:**
-  - **Tier 1 (Log Only):** Record incidents silently to local Room DB.
-  - **Tier 2 (Auto-Restrict & Notify):** Automatically sets `cmd appops set <pkg> <op> ignore` and `am set-standby-bucket <pkg> restricted`, with a one-tap **Undo / Whitelist** notification.
-  - **Tier 3 (Require Approval — Default):** Queues alerts for review in the **Alerts** tab before enforcing restrictions.
-- **In-App AI Security Advisor:** Analyzes incident metadata (`risk_level`, concise `explanation`, `recommendation`) and powers a Q&A chat using your own **Gemini API key** (stored AES-256 encrypted via `EncryptedSharedPreferences`), with an automatic **offline rule-based fallback** when no key is set or offline.
-- **Hardened Security Model:**
-  - `android:exported="false"` on `WatchdogService` and `ActionReceiver`.
-  - No arbitrary shell execution — AIDL `UserService` only exposes 4 allowlisted operations using direct `ProcessBuilder` argument arrays (no `sh -c`).
-  - Strict `^[a-zA-Z0-9._]+$` package validation and hardcoded system blocklist (`android`, `com.android.*`, `com.google.android.gms`, `moe.shizuku.privileged.api`, default launcher, dialer, SMS, and Watchdog itself).
-  - Minimal metadata only — never reads or stores notification text, messages, or screen content.
-  - Cleartext traffic disabled (`android:usesCleartextTraffic="false"`).
+A **100% standalone**, root-free Android security console built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room**, **EncryptedSharedPreferences**, and direct **Gemini API** integration — **no Shizuku, no AIDL, no ADB, no Wireless Debugging, no PC, and no external server required**.
 
 ---
 
-## 1. Download the APK via GitHub Actions
-
-1. Push this repository to `main`:
-   ```bash
-   git add .
-   git commit -m "Build standalone Privacy & Permission Watchdog Android app"
-   git push origin main
-   ```
-2. Open the **Actions** tab in GitHub and select the **Build Android Debug APK** run (or click **Run workflow** manually).
-3. Download the **`PrivacyWatchdog-debug-apk`** artifact, extract it, and install `app-debug.apk` on your Android 10–14 device.
-
----
-
-## 2. Set Up Shizuku via Wireless Debugging (No Root)
-
-1. Install **Shizuku** (Play Store or GitHub releases).
-2. Enable **Developer Options** (`Settings → About Phone → tap Build Number 7 times`).
-3. Turn on **Wireless Debugging** inside Developer Options.
-   - *HyperOS / MIUI users:* also enable **USB Debugging (Security settings)** and set Battery Saver to **No restrictions** for Privacy Watchdog.
-4. Open **Shizuku → Pairing → Pair with pairing code**, and enter the 6-digit code shown in Android's Wireless Debugging screen.
-5. Tap **Start** in Shizuku until it shows *"Shizuku is running"*.
-6. Open **Privacy Watchdog**:
-   - Tap **Authorize Shizuku** in the in-app setup guide card.
-   - Tap **Grant** on **Enable Usage Access**.
-   - Toggle the protection switch ON.
+## Key Features
+- **Background & Screen-Off Activity Monitoring (`UsageStatsManager`):** Detects non-whitelisted user apps running or waking up unexpectedly while the screen is off or past your configured duration threshold.
+- **High-Risk Permission Audit (`PackageManager`):** Scans installed non-system apps for granted dangerous permissions (`CAMERA`, `RECORD_AUDIO`, `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`) and flags unusual or background-capable combinations.
+- **Adaptive Polling:** Persistent foreground service (`android:exported="false"`) polls every **60 seconds** when the screen is on and slows down to **4 minutes** when the screen is off to save battery.
+- **3-Tier Standalone Enforcement Policy:**
+  - **Tier 1 · Log Only:** Record incidents to Room DB and run Gemini AI risk scoring (or offline rules).
+  - **Tier 2 · Auto-Stop (Optional Accessibility Helper):** Uses a hardened `WatchdogAccessibilityService` scoped **strictly** to `com.android.settings` to open App Info and tap **Force Stop → OK**, then navigates back and posts a notification with a **Whitelist** action. Gracefully falls back to Tier 3 if Accessibility is disabled.
+  - **Tier 3 · Alert & 1-Tap Action (Default):** Flags incidents as `PENDING_APPROVAL` and posts a notification with a **1-Tap "Open App Settings"** button (`ACTION_APPLICATION_DETAILS_SETTINGS`).
+- **In-App AI Security Advisor:** Analyzes minimal incident metadata and powers a Q&A chat using your own **Gemini API key** (stored AES-256 encrypted in `EncryptedSharedPreferences`), with an automatic **offline rule-based fallback**.
+- **Privacy & Safety Guardrails:**
+  - Hardcoded system blocklist (`android`, `com.android.*`, `com.google.android.gms`, default launcher, dialer, SMS, and Watchdog itself).
+  - 15-minute cooldown deduplication per `(package_name, sensor_type)` and automatic 30-day Room DB cleanup on service startup.
+  - `android:usesCleartextTraffic="false"` and minimal metadata only (never reads notification text, messages, or other apps' screen content).
 
 ---
 
-## 3. Get a Free Gemini API Key (Optional)
+## 1. Download & Install the APK
+1. Push to `main` on GitHub and open the **Actions** tab.
+2. Select the latest green **Build Android Debug APK** run (or trigger **Run workflow** manually).
+3. Download **`PrivacyWatchdog-debug-apk`**, unzip it, and install **`app-debug.apk`** on your Android 10–14 device.
 
-The app works completely offline using its deterministic rule engine, or you can unlock AI explanations and chat:
+---
 
-1. Go to [Google AI Studio](https://aistudio.google.com/apikey) and sign in.
-2. Click **Create API key** (free tier works with `gemini-2.5-flash`).
-3. Open **Privacy Watchdog → Settings → Gemini AI Configuration**.
-4. Paste your key, tap **Save Key** (encrypted in `EncryptedSharedPreferences`), and tap **Test Connection**.
+## 2. Quick On-Device Setup
+Open **Privacy Watchdog → Dashboard** and use the **Permissions Health** card:
+1. **Usage Access → Grant** (required to detect background & screen-off activity).
+2. **Notifications → Enable** (required for 1-tap Open App Settings alerts).
+3. **Battery Unrestricted → Exempt** (keeps OEMs like HyperOS/MIUI/OneUI from killing the monitor).
+4. *(Optional)* **Accessibility Auto-Stop → Enable** if you want Tier 2 automatic Force Stop.
+   - *Android 13/14 sideload note:* if the Accessibility toggle says *"Restricted setting"*, open Android **Settings → Apps → Privacy Watchdog → ⋮ menu → Allow restricted settings**, then enable Accessibility.
+5. Toggle the **Protection** switch **ON** and tap **Scan & Audit**.
+
+---
+
+## 3. (Optional) Add a Free Gemini API Key
+1. Open [Google AI Studio](https://aistudio.google.com/apikey) and click **Create API key**.
+2. In **Privacy Watchdog → Settings → Gemini AI Configuration**, paste the key (default model: `gemini-2.5-flash`), tap **Save Key**, and tap **Test Connection**.
+3. Without a key, the app runs seamlessly using its built-in offline rule engine.

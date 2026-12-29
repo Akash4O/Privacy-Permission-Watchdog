@@ -46,7 +46,6 @@ android {
 
     buildFeatures {
         compose = true
-        aidl = true
         buildConfig = true
     }
 
@@ -87,7 +86,4 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.okhttp)
-
-    implementation(libs.shizuku.api)
-    implementation(libs.shizuku.provider)
 }

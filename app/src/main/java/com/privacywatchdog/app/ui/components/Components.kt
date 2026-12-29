@@ -70,27 +70,25 @@ fun riskColor(riskLevel: String): Color = when (riskLevel) {
 }
 
 fun actionColor(action: String): Color = when (action) {
-    ActionStatus.RESTRICTED, ActionStatus.APPROVED_RESTRICTED -> ObsidianColors.Crimson
+    ActionStatus.AUTO_STOPPED -> ObsidianColors.Crimson
     ActionStatus.PENDING_APPROVAL -> ObsidianColors.Amber
-    ActionStatus.WHITELISTED, ActionStatus.UNDONE -> ObsidianColors.Emerald
+    ActionStatus.WHITELISTED -> ObsidianColors.Emerald
     else -> ObsidianColors.ElectricBlue
 }
 
 fun actionLabel(action: String): String = when (action) {
     ActionStatus.LOGGED_ONLY -> "Logged"
-    ActionStatus.RESTRICTED -> "Restricted"
+    ActionStatus.AUTO_STOPPED -> "Auto-Stopped"
     ActionStatus.PENDING_APPROVAL -> "Pending"
-    ActionStatus.APPROVED_RESTRICTED -> "Blocked"
-    ActionStatus.UNDONE -> "Restored"
     ActionStatus.WHITELISTED -> "Whitelisted"
-    ActionStatus.DISMISSED -> "Dismissed"
+    ActionStatus.DISMISSED -> "Reviewed"
     else -> action
 }
 
 fun sensorIcon(sensorType: String): ImageVector = when (sensorType) {
     SensorType.CAMERA -> Icons.Rounded.CameraAlt
     SensorType.RECORD_AUDIO -> Icons.Rounded.Mic
-    SensorType.FINE_LOCATION, SensorType.COARSE_LOCATION -> Icons.Rounded.LocationOn
+    SensorType.FINE_LOCATION, SensorType.BACKGROUND_LOCATION -> Icons.Rounded.LocationOn
     SensorType.BG_WAKEUP -> Icons.Rounded.PowerSettingsNew
     else -> Icons.Rounded.Warning
 }
