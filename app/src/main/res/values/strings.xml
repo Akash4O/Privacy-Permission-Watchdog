@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Privacy Watchdog</string>
+    <string name="channel_monitoring">Watchdog Monitoring</string>
+    <string name="channel_alerts">Security Alerts</string>
+</resources>

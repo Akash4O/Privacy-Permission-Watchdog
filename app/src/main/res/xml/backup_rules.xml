@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="database" path="privacy_watchdog.db" />
+    <exclude domain="sharedpref" path="watchdog_secure_prefs.xml" />
+    <exclude domain="sharedpref" path="watchdog_prefs.xml" />
+</full-backup-content>
