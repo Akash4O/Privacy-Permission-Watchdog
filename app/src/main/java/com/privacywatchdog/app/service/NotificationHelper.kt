@@ -25,7 +25,7 @@ class NotificationHelper(private val context: Context) {
             context.getString(R.string.channel_monitoring),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Keeps Privacy Watchdog active in the background."
+            description = "Shows that Privacy Watchdog is keeping an eye on your phone."
             setShowBadge(false)
         }
 
@@ -34,7 +34,7 @@ class NotificationHelper(private val context: Context) {
             context.getString(R.string.channel_alerts),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Alerts for unexpected background activity and high-risk permissions."
+            description = "Plain-English alerts when an app behaves unexpectedly in the background."
             enableVibration(true)
         }
 
@@ -54,7 +54,7 @@ class NotificationHelper(private val context: Context) {
         )
         return NotificationCompat.Builder(context, CHANNEL_MONITORING)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Privacy Watchdog Active")
+            .setContentTitle("Privacy Watchdog is on")
             .setContentText(statusText)
             .setContentIntent(openPending)
             .setOngoing(true)
@@ -70,42 +70,15 @@ class NotificationHelper(private val context: Context) {
         }
     }
 
-    fun showAutoStoppedAlert(incident: SecurityIncidentEntity) {
-        val whitelistIntent = Intent(context, ActionReceiver::class.java).apply {
-            action = ActionReceiver.ACTION_WHITELIST_APP
-            putExtra(ActionReceiver.EXTRA_INCIDENT_ID, incident.id)
-        }
-        val whitelistPending = PendingIntent.getBroadcast(
-            context,
-            incident.id.toInt(),
-            whitelistIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val sensor = SensorType.displayName(incident.sensorType)
-        val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Auto-Stopped: ${incident.appName}")
-            .setContentText("Background activity detected ($sensor).")
-            .setStyle(
-                NotificationCompat.BigTextStyle()
-                    .bigText("${incident.appName} triggered $sensor monitoring and was Force Stopped via Accessibility.")
-            )
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(0, "Whitelist", whitelistPending)
-            .build()
-        runCatching { manager.notify(ALERT_BASE_ID + incident.id.toInt(), notification) }
-    }
-
-    fun showOneTapActionAlert(incident: SecurityIncidentEntity) {
-        val settingsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+    fun showSmartAlert(incident: SecurityIncidentEntity) {
+        val manageIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", incident.packageName, null)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
-        val settingsPending = PendingIntent.getActivity(
+        val managePending = PendingIntent.getActivity(
             context,
             (incident.id + 10_000).toInt(),
-            settingsIntent,
+            manageIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val whitelistIntent = Intent(context, ActionReceiver::class.java).apply {
@@ -118,21 +91,27 @@ class NotificationHelper(private val context: Context) {
             whitelistIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val sensor = SensorType.displayName(incident.sensorType)
+
+        val reason = SensorType.displayName(incident.sensorType)
         val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Review: ${incident.appName}")
-            .setContentText("Flagged for $sensor activity. Tap to open App Settings.")
+            .setContentTitle("Heads up: ${incident.appName}")
+            .setContentText("Noticed $reason activity. Tap Manage App to review.")
             .setStyle(
                 NotificationCompat.BigTextStyle()
-                    .bigText("${incident.appName} triggered a $sensor alert. Tap Open App Settings to Force Stop or revoke permissions.")
+                    .bigText(
+                        incident.aiExplanation.ifBlank {
+                            "${incident.appName} showed $reason activity while you weren't using it. Tap Manage App to force stop or change its permissions."
+                        }
+                    )
             )
-            .setContentIntent(settingsPending)
+            .setContentIntent(managePending)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(0, "Open App Settings", settingsPending)
-            .addAction(0, "Whitelist", whitelistPending)
+            .addAction(0, "Manage App", managePending)
+            .addAction(0, "Trust App", whitelistPending)
             .build()
+
         runCatching { manager.notify(ALERT_BASE_ID + incident.id.toInt(), notification) }
     }
 

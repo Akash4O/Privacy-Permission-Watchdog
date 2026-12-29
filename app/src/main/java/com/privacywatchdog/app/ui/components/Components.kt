@@ -70,17 +70,16 @@ fun riskColor(riskLevel: String): Color = when (riskLevel) {
 }
 
 fun actionColor(action: String): Color = when (action) {
-    ActionStatus.AUTO_STOPPED -> ObsidianColors.Crimson
-    ActionStatus.PENDING_APPROVAL -> ObsidianColors.Amber
+    ActionStatus.ALERTED -> ObsidianColors.Amber
     ActionStatus.WHITELISTED -> ObsidianColors.Emerald
+    ActionStatus.DISMISSED -> ObsidianColors.TextSecondary
     else -> ObsidianColors.ElectricBlue
 }
 
 fun actionLabel(action: String): String = when (action) {
     ActionStatus.LOGGED_ONLY -> "Logged"
-    ActionStatus.AUTO_STOPPED -> "Auto-Stopped"
-    ActionStatus.PENDING_APPROVAL -> "Pending"
-    ActionStatus.WHITELISTED -> "Whitelisted"
+    ActionStatus.ALERTED -> "Needs Review"
+    ActionStatus.WHITELISTED -> "Trusted"
     ActionStatus.DISMISSED -> "Reviewed"
     else -> action
 }

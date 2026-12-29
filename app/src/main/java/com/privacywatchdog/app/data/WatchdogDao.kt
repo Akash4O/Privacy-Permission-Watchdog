@@ -23,14 +23,14 @@ interface WatchdogDao {
 
     @Query(
         "SELECT COUNT(*) FROM security_incidents " +
-            "WHERE timestampMs >= :sinceMs AND actionTaken = 'AUTO_STOPPED'"
+            "WHERE timestampMs >= :sinceMs AND (actionTaken = 'ALERTED' OR actionTaken = 'LOGGED_ONLY')"
     )
     fun observeBlockedSince(sinceMs: Long): Flow<Int>
 
-    @Query("SELECT COUNT(DISTINCT packageName) FROM security_incidents WHERE isRestricted = 1")
+    @Query("SELECT COUNT(DISTINCT packageName) FROM security_incidents WHERE actionTaken != 'WHITELISTED' AND actionTaken != 'DISMISSED'")
     fun observeRestrictedAppCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM security_incidents WHERE actionTaken = 'PENDING_APPROVAL'")
+    @Query("SELECT COUNT(*) FROM security_incidents WHERE actionTaken = 'ALERTED'")
     fun observePendingCount(): Flow<Int>
 
     @Query(

@@ -1,44 +1,29 @@
-# Privacy & Permission Watchdog (100% Standalone Android App)
+# Privacy & Permission Watchdog
 
-A **100% standalone**, root-free Android security console built with **Kotlin**, **Jetpack Compose (Material 3)**, **Room**, **EncryptedSharedPreferences**, and direct **Gemini API** integration — **no Shizuku, no AIDL, no ADB, no Wireless Debugging, no PC, and no external server required**.
-
----
-
-## Key Features
-- **Background & Screen-Off Activity Monitoring (`UsageStatsManager`):** Detects non-whitelisted user apps running or waking up unexpectedly while the screen is off or past your configured duration threshold.
-- **High-Risk Permission Audit (`PackageManager`):** Scans installed non-system apps for granted dangerous permissions (`CAMERA`, `RECORD_AUDIO`, `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`) and flags unusual or background-capable combinations.
-- **Adaptive Polling:** Persistent foreground service (`android:exported="false"`) polls every **60 seconds** when the screen is on and slows down to **4 minutes** when the screen is off to save battery.
-- **3-Tier Standalone Enforcement Policy:**
-  - **Tier 1 · Log Only:** Record incidents to Room DB and run Gemini AI risk scoring (or offline rules).
-  - **Tier 2 · Auto-Stop (Optional Accessibility Helper):** Uses a hardened `WatchdogAccessibilityService` scoped **strictly** to `com.android.settings` to open App Info and tap **Force Stop → OK**, then navigates back and posts a notification with a **Whitelist** action. Gracefully falls back to Tier 3 if Accessibility is disabled.
-  - **Tier 3 · Alert & 1-Tap Action (Default):** Flags incidents as `PENDING_APPROVAL` and posts a notification with a **1-Tap "Open App Settings"** button (`ACTION_APPLICATION_DETAILS_SETTINGS`).
-- **In-App AI Security Advisor:** Analyzes minimal incident metadata and powers a Q&A chat using your own **Gemini API key** (stored AES-256 encrypted in `EncryptedSharedPreferences`), with an automatic **offline rule-based fallback**.
-- **Privacy & Safety Guardrails:**
-  - Hardcoded system blocklist (`android`, `com.android.*`, `com.google.android.gms`, default launcher, dialer, SMS, and Watchdog itself).
-  - 15-minute cooldown deduplication per `(package_name, sensor_type)` and automatic 30-day Room DB cleanup on service startup.
-  - `android:usesCleartextTraffic="false"` and minimal metadata only (never reads notification text, messages, or other apps' screen content).
+A **100% standalone**, Play-Store-safe Android privacy app built with **Kotlin** and **Jetpack Compose (Material 3)** — **no Shizuku, no Accessibility Service, no root, no PC setup, and no required API key**.
 
 ---
 
-## 1. Download & Install the APK
+## What It Does
+- **Zero-Friction 3-Step Onboarding:** Friendly first-launch welcome flow with one-tap **Allow Usage Access**, **Allow Notifications** (live green checkmarks), optional **Disable Battery Optimization**, and **Start Protecting**.
+- **Background & Permission Monitoring:** Uses standard Android APIs (`UsageStatsManager` + `PackageManager`) to spot apps waking up while your screen is off, staying active too long, or holding risky permissions (`Camera`, `Microphone`, `Location`, `Always-On Location`).
+- **Simple 2-Tier Alert Policy:**
+  - **Silent Log:** Quietly records activity and risk levels on your phone.
+  - **Smart Alert & 1-Tap Action (Default):** Sends a plain-English alert with a **1-Tap "Manage App"** button opening the app's Android Settings page so you can Force Stop or revoke permissions immediately.
+- **Offline-First Intelligence:** Works 100% out of the box using a built-in deterministic rule engine. Power users can optionally add a **Gemini API key** (stored AES-256 encrypted via `EncryptedSharedPreferences`) under **Settings → Advanced: AI Security Advisor (Optional)**.
+- **Battery & Privacy Guardrails:** Adaptive checking (60s screen-on / 4 min screen-off), 15-minute duplicate cooldown, automatic 30-day history cleanup, hardcoded system blocklist, `android:usesCleartextTraffic="false"`, and zero message/notification reading.
+
+---
+
+## Download & Install
 1. Push to `main` on GitHub and open the **Actions** tab.
-2. Select the latest green **Build Android Debug APK** run (or trigger **Run workflow** manually).
-3. Download **`PrivacyWatchdog-debug-apk`**, unzip it, and install **`app-debug.apk`** on your Android 10–14 device.
+2. Select the latest green **Build Android Debug APK** run (or click **Run workflow** manually).
+3. Download **`PrivacyWatchdog-debug-apk`**, unzip it, and install **`app-debug.apk`** on Android 10–14.
+4. Launch the app and follow the 3-step setup flow — you'll land straight on the Dashboard with protection active.
 
 ---
 
-## 2. Quick On-Device Setup
-Open **Privacy Watchdog → Dashboard** and use the **Permissions Health** card:
-1. **Usage Access → Grant** (required to detect background & screen-off activity).
-2. **Notifications → Enable** (required for 1-tap Open App Settings alerts).
-3. **Battery Unrestricted → Exempt** (keeps OEMs like HyperOS/MIUI/OneUI from killing the monitor).
-4. *(Optional)* **Accessibility Auto-Stop → Enable** if you want Tier 2 automatic Force Stop.
-   - *Android 13/14 sideload note:* if the Accessibility toggle says *"Restricted setting"*, open Android **Settings → Apps → Privacy Watchdog → ⋮ menu → Allow restricted settings**, then enable Accessibility.
-5. Toggle the **Protection** switch **ON** and tap **Scan & Audit**.
-
----
-
-## 3. (Optional) Add a Free Gemini API Key
-1. Open [Google AI Studio](https://aistudio.google.com/apikey) and click **Create API key**.
-2. In **Privacy Watchdog → Settings → Gemini AI Configuration**, paste the key (default model: `gemini-2.5-flash`), tap **Save Key**, and tap **Test Connection**.
-3. Without a key, the app runs seamlessly using its built-in offline rule engine.
+## Optional: Connect Gemini AI
+1. Get a free API key from [Google AI Studio](https://aistudio.google.com/apikey).
+2. Open **Privacy Watchdog → Settings → Advanced: AI Security Advisor (Optional)**.
+3. Paste your key (default model: `gemini-2.5-flash`), tap **Save Key**, and tap **Test Connection**.

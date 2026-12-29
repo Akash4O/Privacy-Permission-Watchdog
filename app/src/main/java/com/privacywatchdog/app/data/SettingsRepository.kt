@@ -9,10 +9,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class WatchdogSettings(
-    val defaultEnforcementTier: Int = EnforcementTier.ALERT_AND_ACTION.value,
+    val defaultEnforcementTier: Int = EnforcementTier.SMART_ALERT.value,
     val adaptivePollingEnabled: Boolean = true,
     val wakeUpThresholdMinutes: Int = 10,
     val isMonitoringEnabled: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false,
     val geminiModel: String = DEFAULT_GEMINI_MODEL,
     val hasGeminiApiKey: Boolean = false
 ) {
@@ -28,9 +29,8 @@ data class WatchdogSettings(
 }
 
 /**
- * Stores non-sensitive preferences in standard SharedPreferences and
- * the Gemini API key exclusively in EncryptedSharedPreferences (AES-256).
- * Never logs the API key.
+ * Stores app preferences locally and keeps an optional Gemini API key
+ * encrypted with EncryptedSharedPreferences (AES-256). Never logs the key.
  */
 class SettingsRepository(context: Context) {
 
@@ -64,11 +64,12 @@ class SettingsRepository(context: Context) {
         return WatchdogSettings(
             defaultEnforcementTier = prefs.getInt(
                 KEY_DEFAULT_TIER,
-                EnforcementTier.ALERT_AND_ACTION.value
-            ).coerceIn(1, 3),
+                EnforcementTier.SMART_ALERT.value
+            ).coerceIn(1, 2),
             adaptivePollingEnabled = prefs.getBoolean(KEY_ADAPTIVE_POLLING, true),
             wakeUpThresholdMinutes = prefs.getInt(KEY_WAKEUP_THRESHOLD, 10).coerceIn(2, 120),
             isMonitoringEnabled = prefs.getBoolean(KEY_MONITORING_ENABLED, false),
+            hasCompletedOnboarding = prefs.getBoolean(KEY_ONBOARDING_DONE, false),
             geminiModel = prefs.getString(KEY_GEMINI_MODEL, WatchdogSettings.DEFAULT_GEMINI_MODEL)
                 ?.takeIf { it in WatchdogSettings.AVAILABLE_MODELS }
                 ?: WatchdogSettings.DEFAULT_GEMINI_MODEL,
@@ -92,11 +93,6 @@ class SettingsRepository(context: Context) {
         return true
     }
 
-    fun clearGeminiApiKey() {
-        securePrefs?.edit()?.remove(KEY_GEMINI_API_KEY)?.apply()
-        _settings.value = _settings.value.copy(hasGeminiApiKey = false)
-    }
-
     fun updateGeminiModel(model: String) {
         val safeModel = if (model in WatchdogSettings.AVAILABLE_MODELS) model
         else WatchdogSettings.DEFAULT_GEMINI_MODEL
@@ -105,7 +101,7 @@ class SettingsRepository(context: Context) {
     }
 
     fun updateDefaultTier(tier: Int) {
-        val clamped = tier.coerceIn(1, 3)
+        val clamped = tier.coerceIn(1, 2)
         prefs.edit().putInt(KEY_DEFAULT_TIER, clamped).apply()
         _settings.value = _settings.value.copy(defaultEnforcementTier = clamped)
     }
@@ -126,6 +122,11 @@ class SettingsRepository(context: Context) {
         _settings.value = _settings.value.copy(isMonitoringEnabled = enabled)
     }
 
+    fun setOnboardingCompleted(completed: Boolean) {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, completed).apply()
+        _settings.value = _settings.value.copy(hasCompletedOnboarding = completed)
+    }
+
     companion object {
         private const val PREFS_NAME = "watchdog_prefs"
         private const val SECURE_PREFS_NAME = "watchdog_secure_prefs"
@@ -135,5 +136,6 @@ class SettingsRepository(context: Context) {
         private const val KEY_ADAPTIVE_POLLING = "adaptive_polling_enabled"
         private const val KEY_WAKEUP_THRESHOLD = "wakeup_threshold_minutes"
         private const val KEY_MONITORING_ENABLED = "monitoring_enabled"
+        private const val KEY_ONBOARDING_DONE = "onboarding_completed"
     }
 }

@@ -1,5 +1,6 @@
 package com.privacywatchdog.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
@@ -69,7 +72,6 @@ fun SettingsScreen(
     hasUsageAccess: Boolean,
     hasNotificationAccess: Boolean,
     isIgnoringBatteryOpt: Boolean,
-    isAccessibilityEnabled: Boolean,
     onSaveApiKey: (String) -> Unit,
     onSelectModel: (String) -> Unit,
     onTestConnection: (String, String) -> Unit,
@@ -79,13 +81,13 @@ fun SettingsScreen(
     onOpenUsageAccess: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenBatteryOpt: () -> Unit,
-    onOpenAccessibility: () -> Unit,
     onClearAllLogs: () -> Unit,
     onToggleWhitelist: (InstalledAppInfo, Boolean) -> Unit
 ) {
     var keyInput by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var modelMenuExpanded by remember { mutableStateOf(false) }
+    var advancedExpanded by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var showClearLogsDialog by remember { mutableStateOf(false) }
 
@@ -113,121 +115,11 @@ fun SettingsScreen(
             )
         }
 
-        // Gemini API Configuration Card
+        // Alert Style selector (2 Play-Store-safe tiers)
         item {
             ObsidianCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                tint = ObsidianColors.ElectricBlue,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Gemini AI Configuration", style = MaterialTheme.typography.titleMedium)
-                        }
-                        StatusPill(
-                            text = if (settings.hasGeminiApiKey) "KEY SAVED" else "OFFLINE",
-                            accent = if (settings.hasGeminiApiKey) ObsidianColors.Emerald else ObsidianColors.Amber
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Stored exclusively in EncryptedSharedPreferences (AES-256). Never logged.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ObsidianColors.TextSecondary
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = keyInput,
-                        onValueChange = { keyInput = it },
-                        label = { Text(if (settings.hasGeminiApiKey) "Replace Gemini API Key" else "Gemini API Key") },
-                        placeholder = { Text("Paste key from Google AI Studio") },
-                        singleLine = true,
-                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showKey = !showKey }) {
-                                Icon(
-                                    if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Toggle visibility"
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Model Selector
-                    Box {
-                        OutlinedButton(
-                            onClick = { modelMenuExpanded = true },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Model: ${settings.geminiModel}")
-                        }
-                        DropdownMenu(
-                            expanded = modelMenuExpanded,
-                            onDismissRequest = { modelMenuExpanded = false }
-                        ) {
-                            WatchdogSettings.AVAILABLE_MODELS.forEach { model ->
-                                DropdownMenuItem(
-                                    text = { Text(model) },
-                                    onClick = {
-                                        onSelectModel(model)
-                                        modelMenuExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                onSaveApiKey(keyInput)
-                                keyInput = ""
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = ObsidianColors.ElectricBlue)
-                        ) {
-                            Text("Save Key")
-                        }
-                        OutlinedButton(
-                            onClick = { onTestConnection(keyInput, settings.geminiModel) },
-                            enabled = !isTestingConnection,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (isTestingConnection) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                            } else {
-                                Text("Test Connection")
-                            }
-                        }
-                    }
-                    connectionStatus?.let { msg ->
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = msg,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ObsidianColors.TextSecondary
-                        )
-                    }
-                }
-            }
-        }
-
-        // Enforcement Tier Selector
-        item {
-            ObsidianCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Enforcement Tier", style = MaterialTheme.typography.titleMedium)
+                    Text("Alert Style", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(8.dp))
                     EnforcementTier.entries.forEach { tier ->
                         val selected = settings.defaultEnforcementTier == tier.value
@@ -266,7 +158,43 @@ fun SettingsScreen(
             }
         }
 
-        // Battery & Polling Card
+        // Permissions & Battery Setup Card
+        item {
+            ObsidianCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = ObsidianColors.ElectricBlue,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Permissions & Battery", style = MaterialTheme.typography.titleMedium)
+                    }
+                    SettingsShortcutRow(
+                        label = "Usage Access",
+                        granted = hasUsageAccess,
+                        onClick = onOpenUsageAccess
+                    )
+                    SettingsShortcutRow(
+                        label = "Notifications",
+                        granted = hasNotificationAccess,
+                        onClick = onOpenNotifications
+                    )
+                    SettingsShortcutRow(
+                        label = "Battery Unrestricted",
+                        granted = isIgnoringBatteryOpt,
+                        onClick = onOpenBatteryOpt
+                    )
+                }
+            }
+        }
+
+        // Battery & Adaptive Polling Card
         item {
             ObsidianCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -278,7 +206,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Battery & Adaptive Polling", style = MaterialTheme.typography.titleMedium)
+                        Text("Battery Saving", style = MaterialTheme.typography.titleMedium)
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
@@ -287,9 +215,9 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Adaptive Polling", style = MaterialTheme.typography.titleSmall)
+                            Text("Adaptive Checking", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "60s screen-on · 4 min screen-off",
+                                text = "Checks more often while screen is on, slower while off.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianColors.TextSecondary
                             )
@@ -305,7 +233,7 @@ fun SettingsScreen(
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Background Wake-Up Threshold: ${settings.wakeUpThresholdMinutes} min",
+                        text = "Background Activity Threshold: ${settings.wakeUpThresholdMinutes} min",
                         style = MaterialTheme.typography.labelMedium,
                         color = ObsidianColors.ElectricBlue
                     )
@@ -318,48 +246,7 @@ fun SettingsScreen(
             }
         }
 
-        // Permissions & Battery Setup Shortcuts Card
-        item {
-            ObsidianCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Rounded.Tune,
-                            contentDescription = null,
-                            tint = ObsidianColors.ElectricBlue,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Permissions & Battery Setup", style = MaterialTheme.typography.titleMedium)
-                    }
-                    SettingsShortcutRow(
-                        label = "Usage Access",
-                        granted = hasUsageAccess,
-                        onClick = onOpenUsageAccess
-                    )
-                    SettingsShortcutRow(
-                        label = "Notifications",
-                        granted = hasNotificationAccess,
-                        onClick = onOpenNotifications
-                    )
-                    SettingsShortcutRow(
-                        label = "Battery Optimization Exemption",
-                        granted = isIgnoringBatteryOpt,
-                        onClick = onOpenBatteryOpt
-                    )
-                    SettingsShortcutRow(
-                        label = "Accessibility Auto-Stop (Optional)",
-                        granted = isAccessibilityEnabled,
-                        onClick = onOpenAccessibility
-                    )
-                }
-            }
-        }
-
-        // Log Retention & Clear All Logs Card
+        // Activity History / Clear All Logs Card
         item {
             ObsidianCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -371,11 +258,11 @@ fun SettingsScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Log Retention", style = MaterialTheme.typography.titleMedium)
+                        Text("Activity History", style = MaterialTheme.typography.titleMedium)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Logs older than 30 days are purged automatically on service startup.",
+                        text = "Records older than 30 days are cleaned up automatically.",
                         style = MaterialTheme.typography.bodySmall,
                         color = ObsidianColors.TextSecondary
                     )
@@ -390,10 +277,146 @@ fun SettingsScreen(
             }
         }
 
-        // Whitelist Manager header + search
+        // Expandable (collapsed by default) Advanced: AI Security Advisor (Optional)
+        item {
+            ObsidianCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { advancedExpanded = !advancedExpanded }
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = ObsidianColors.ElectricBlue,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Advanced: AI Security Advisor (Optional)",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ObsidianColors.TextPrimary
+                            )
+                            Text(
+                                text = if (settings.hasGeminiApiKey) "Gemini connected"
+                                else "Using built-in offline checks (recommended)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ObsidianColors.TextSecondary
+                            )
+                        }
+                        Icon(
+                            imageVector = if (advancedExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = ObsidianColors.TextSecondary
+                        )
+                    }
+
+                    AnimatedVisibility(visible = advancedExpanded) {
+                        Column(modifier = Modifier.padding(top = 12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Optional Gemini API key (encrypted on-device)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ObsidianColors.TextSecondary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatusPill(
+                                    text = if (settings.hasGeminiApiKey) "SAVED" else "OFF",
+                                    accent = if (settings.hasGeminiApiKey) ObsidianColors.Emerald else ObsidianColors.TextMuted
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = keyInput,
+                                onValueChange = { keyInput = it },
+                                label = { Text(if (settings.hasGeminiApiKey) "Replace Gemini API Key" else "Gemini API Key") },
+                                placeholder = { Text("Paste key from Google AI Studio") },
+                                singleLine = true,
+                                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showKey = !showKey }) {
+                                        Icon(
+                                            if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Toggle visibility"
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box {
+                                OutlinedButton(
+                                    onClick = { modelMenuExpanded = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Model: ${settings.geminiModel}")
+                                }
+                                DropdownMenu(
+                                    expanded = modelMenuExpanded,
+                                    onDismissRequest = { modelMenuExpanded = false }
+                                ) {
+                                    WatchdogSettings.AVAILABLE_MODELS.forEach { model ->
+                                        DropdownMenuItem(
+                                            text = { Text(model) },
+                                            onClick = {
+                                                onSelectModel(model)
+                                                modelMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        onSaveApiKey(keyInput)
+                                        keyInput = ""
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = ObsidianColors.ElectricBlue)
+                                ) {
+                                    Text("Save Key")
+                                }
+                                OutlinedButton(
+                                    onClick = { onTestConnection(keyInput, settings.geminiModel) },
+                                    enabled = !isTestingConnection,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    if (isTestingConnection) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Text("Test Connection")
+                                    }
+                                }
+                            }
+                            connectionStatus?.let { msg ->
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = msg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ObsidianColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Trusted Apps (Whitelist) header + search
         item {
             Text(
-                text = "Whitelist Manager (${whitelist.size} trusted)",
+                text = "Trusted Apps (${whitelist.size})",
                 style = MaterialTheme.typography.titleMedium,
                 color = ObsidianColors.TextPrimary
             )
@@ -447,10 +470,10 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showClearLogsDialog = false },
             containerColor = ObsidianColors.Card,
-            title = { Text("Clear all incident logs?") },
+            title = { Text("Clear all history?") },
             text = {
                 Text(
-                    "This permanently removes all stored security incidents and AI assessments from this device. Whitelisted apps and settings are preserved.",
+                    "This removes all past activity alerts from this phone. Your trusted apps and settings will stay safe.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ObsidianColors.TextSecondary
                 )
@@ -485,7 +508,7 @@ private fun SettingsShortcutRow(label: String, granted: Boolean, onClick: () -> 
         Column(modifier = Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.titleSmall)
             Text(
-                text = if (granted) "Configured" else "Needs attention",
+                text = if (granted) "Allowed" else "Tap to set up",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (granted) ObsidianColors.Emerald else ObsidianColors.Amber
             )

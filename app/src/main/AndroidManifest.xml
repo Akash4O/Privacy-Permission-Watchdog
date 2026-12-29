@@ -2,15 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Direct HTTPS calls to Gemini API -->
+    <!-- Optional HTTPS calls when user enables Gemini in Advanced settings -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Persistent foreground monitoring service -->
+    <!-- Persistent background protection service -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
-    <!-- Security alerts (Android 13+) -->
+    <!-- Privacy alerts (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Background & screen-off activity monitoring -->
@@ -18,7 +18,7 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- High-risk permission audit and searchable whitelist manager -->
+    <!-- Permission audit and trusted-app list -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
@@ -57,7 +57,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Internal watchdog service: strictly NOT exported -->
+        <!-- Internal protection service: strictly NOT exported -->
         <service
             android:name=".service.WatchdogService"
             android:enabled="true"
@@ -65,7 +65,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Standalone background privacy monitor for unexpected background/screen-off activity and high-risk permissions using standard Android APIs." />
+                android:value="Standalone background privacy monitor alerting users about unexpected app activity and sensitive permissions." />
         </service>
 
         <!-- Internal notification action receiver: strictly NOT exported -->
@@ -78,21 +78,6 @@
                 <action android:name="com.privacywatchdog.app.ACTION_DISMISS_ALERT" />
             </intent-filter>
         </receiver>
-
-        <!-- Optional hardened AccessibilityService scoped strictly to com.android.settings -->
-        <service
-            android:name=".service.WatchdogAccessibilityService"
-            android:enabled="true"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
 
     </application>
 

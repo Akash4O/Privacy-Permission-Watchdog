@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -30,7 +29,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.privacywatchdog.app.data.ChatMessage
-import com.privacywatchdog.app.ui.components.ObsidianCard
 import com.privacywatchdog.app.ui.theme.ObsidianColors
 
 private val QUICK_PROMPTS = listOf(
@@ -57,8 +54,7 @@ fun AiAdvisorScreen(
     geminiModel: String,
     messages: List<ChatMessage>,
     isLoading: Boolean,
-    onSendQuestion: (String) -> Unit,
-    onOpenSettings: () -> Unit
+    onSendQuestion: (String) -> Unit
 ) {
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -86,46 +82,16 @@ fun AiAdvisorScreen(
             )
             Column {
                 Text(
-                    text = "AI Security Advisor",
+                    text = "Privacy Advisor",
                     style = MaterialTheme.typography.headlineSmall,
                     color = ObsidianColors.TextPrimary
                 )
                 Text(
-                    text = if (hasGeminiKey) "Powered by $geminiModel (on-device encrypted key)"
-                    else "Offline rule-based mode active",
+                    text = if (hasGeminiKey) "Enhanced with $geminiModel"
+                    else "Works offline on your phone",
                     style = MaterialTheme.typography.bodySmall,
                     color = ObsidianColors.TextSecondary
                 )
-            }
-        }
-
-        if (!hasGeminiKey) {
-            Spacer(modifier = Modifier.height(10.dp))
-            ObsidianCard(
-                modifier = Modifier.fillMaxWidth(),
-                borderColor = ObsidianColors.ElectricBlue.copy(alpha = 0.45f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Rounded.Key,
-                        contentDescription = null,
-                        tint = ObsidianColors.ElectricBlue,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "Add a Gemini API key in Settings for AI-powered explanations & chat.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ObsidianColors.TextSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onOpenSettings) {
-                        Text("Settings", color = ObsidianColors.ElectricBlue)
-                    }
-                }
             }
         }
 
@@ -166,7 +132,7 @@ fun AiAdvisorScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Analyzing local privacy logs...",
+                            text = "Checking your activity...",
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianColors.TextSecondary
                         )
@@ -185,7 +151,7 @@ fun AiAdvisorScreen(
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
-                placeholder = { Text("Ask about background access...") },
+                placeholder = { Text("Ask about your apps...") },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )

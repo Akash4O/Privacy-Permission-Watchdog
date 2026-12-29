@@ -1,32 +1,26 @@
 package com.privacywatchdog.app.data
 
 enum class EnforcementTier(val value: Int, val label: String, val subtitle: String) {
-    LOG_ONLY(
+    SILENT_LOG(
         1,
-        "Tier 1 · Log Only",
-        "Record incidents to the local database and score risk with Gemini AI or offline rules."
+        "Silent Log",
+        "Quietly record background activity and permission risks without sending alerts."
     ),
-    AUTO_STOP(
+    SMART_ALERT(
         2,
-        "Tier 2 · Auto-Stop (Accessibility)",
-        "Optional. Uses the hardened Settings-only Accessibility helper to Force Stop offending apps automatically. Falls back to Tier 3 if disabled."
-    ),
-    ALERT_AND_ACTION(
-        3,
-        "Tier 3 · Alert & 1-Tap Action",
-        "Recommended default. Flags incidents with a 1-tap Open App Settings button so you can Force Stop or revoke permissions manually."
+        "Smart Alert & 1-Tap Action",
+        "Recommended. Sends a plain-English alert with a Manage App button so you can stop or adjust permissions immediately."
     );
 
     companion object {
         fun fromInt(value: Int): EnforcementTier =
-            entries.firstOrNull { it.value == value } ?: ALERT_AND_ACTION
+            entries.firstOrNull { it.value == value } ?: SMART_ALERT
     }
 }
 
 object ActionStatus {
     const val LOGGED_ONLY = "LOGGED_ONLY"
-    const val AUTO_STOPPED = "AUTO_STOPPED"
-    const val PENDING_APPROVAL = "PENDING_APPROVAL"
+    const val ALERTED = "ALERTED"
     const val WHITELISTED = "WHITELISTED"
     const val DISMISSED = "DISMISSED"
 }
@@ -55,8 +49,8 @@ object SensorType {
     fun displayName(type: String): String = when (type) {
         CAMERA -> "Camera"
         RECORD_AUDIO -> "Microphone"
-        FINE_LOCATION -> "Fine Location"
-        BACKGROUND_LOCATION -> "Background Location"
+        FINE_LOCATION -> "Location"
+        BACKGROUND_LOCATION -> "Always-On Location"
         BG_WAKEUP -> "Background Wake-Up"
         else -> type
     }

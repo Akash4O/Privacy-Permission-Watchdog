@@ -300,8 +300,7 @@ class GeminiSecurityAgent(
             .entries
             .sortedByDescending { it.value.size }
 
-        val restrictedCount = incidents.count { it.isRestricted }
-        val pendingCount = incidents.count { it.actionTaken == "PENDING_APPROVAL" }
+        val pendingCount = incidents.count { it.actionTaken == "ALERTED" }
 
         return buildString {
             appendLine("Found ${filtered.size} matching incident(s) across ${grouped.size} app(s):")
@@ -313,7 +312,7 @@ class GeminiSecurityAgent(
             }
             if ("summar" in q || "status" in q) {
                 appendLine()
-                append("Overall: $restrictedCount restricted event(s), $pendingCount pending approval.")
+                append("Overall: $pendingCount item(s) waiting for review.")
             }
         }.trim()
     }

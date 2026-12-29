@@ -46,6 +46,7 @@ import com.privacywatchdog.app.ui.WatchdogViewModel
 import com.privacywatchdog.app.ui.screens.AiAdvisorScreen
 import com.privacywatchdog.app.ui.screens.AlertsScreen
 import com.privacywatchdog.app.ui.screens.DashboardScreen
+import com.privacywatchdog.app.ui.screens.OnboardingScreen
 import com.privacywatchdog.app.ui.screens.SettingsScreen
 import com.privacywatchdog.app.ui.theme.ObsidianColors
 import com.privacywatchdog.app.ui.theme.PrivacyWatchdogTheme
@@ -55,7 +56,9 @@ class MainActivity : ComponentActivity() {
     private val viewModel: WatchdogViewModel by viewModels()
 
     private val notificationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            viewModel.refreshEnvironment()
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,11 +66,13 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
-        requestNotificationPermissionIfNeeded()
 
         setContent {
             PrivacyWatchdogTheme {
-                WatchdogConsole(viewModel = viewModel)
+                WatchdogRoot(
+                    viewModel = viewModel,
+                    onRequestNotificationPermission = ::requestNotificationPermission
+                )
             }
         }
     }
@@ -77,7 +82,7 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshEnvironment()
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
+    private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 this,
@@ -85,34 +90,52 @@ class MainActivity : ComponentActivity() {
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
             }
         }
+        viewModel.openNotificationSettings()
     }
 }
 
 private data class ConsoleTab(val label: String, val icon: ImageVector)
 
 @Composable
-private fun WatchdogConsole(viewModel: WatchdogViewModel) {
+private fun WatchdogRoot(
+    viewModel: WatchdogViewModel,
+    onRequestNotificationPermission: () -> Unit
+) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val hasUsageAccess by viewModel.hasUsageAccess.collectAsStateWithLifecycle()
+    val hasNotificationAccess by viewModel.hasNotificationAccess.collectAsStateWithLifecycle()
+    val isIgnoringBatteryOpt by viewModel.isIgnoringBatteryOpt.collectAsStateWithLifecycle()
+
+    if (!settings.hasCompletedOnboarding) {
+        OnboardingScreen(
+            hasUsageAccess = hasUsageAccess,
+            hasNotificationAccess = hasNotificationAccess,
+            isIgnoringBatteryOpt = isIgnoringBatteryOpt,
+            onAllowUsageAccess = viewModel::openUsageAccessSettings,
+            onAllowNotifications = onRequestNotificationPermission,
+            onDisableBatteryOpt = viewModel::openBatteryOptimizationSettings,
+            onFinishOnboarding = viewModel::completeOnboardingAndStart
+        )
+        return
+    }
+
     val tabs = listOf(
         ConsoleTab("Dashboard", Icons.Rounded.Shield),
         ConsoleTab("Alerts", Icons.Rounded.NotificationsActive),
-        ConsoleTab("AI Advisor", Icons.Rounded.AutoAwesome),
+        ConsoleTab("Advisor", Icons.Rounded.AutoAwesome),
         ConsoleTab("Settings", Icons.Rounded.Settings)
     )
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val hasUsageAccess by viewModel.hasUsageAccess.collectAsStateWithLifecycle()
-    val hasNotificationAccess by viewModel.hasNotificationAccess.collectAsStateWithLifecycle()
-    val isIgnoringBatteryOpt by viewModel.isIgnoringBatteryOpt.collectAsStateWithLifecycle()
-    val isAccessibilityEnabled by viewModel.isAccessibilityEnabled.collectAsStateWithLifecycle()
     val incidents by viewModel.incidents.collectAsStateWithLifecycle()
-    val blockedToday by viewModel.blockedToday.collectAsStateWithLifecycle()
-    val restrictedApps by viewModel.restrictedApps.collectAsStateWithLifecycle()
-    val pendingCount by viewModel.pendingCount.collectAsStateWithLifecycle()
+    val alertsToday by viewModel.alertsToday.collectAsStateWithLifecycle()
+    val flaggedApps by viewModel.flaggedApps.collectAsStateWithLifecycle()
+    val unreviewedCount by viewModel.unreviewedCount.collectAsStateWithLifecycle()
     val whitelist by viewModel.whitelist.collectAsStateWithLifecycle()
     val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
@@ -143,10 +166,10 @@ private fun WatchdogConsole(viewModel: WatchdogViewModel) {
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
                         icon = {
-                            if (index == 1 && pendingCount > 0) {
+                            if (index == 1 && unreviewedCount > 0) {
                                 BadgedBox(badge = {
                                     Badge(containerColor = ObsidianColors.Amber) {
-                                        Text(pendingCount.toString())
+                                        Text(unreviewedCount.toString())
                                     }
                                 }) {
                                     Icon(tab.icon, contentDescription = tab.label)
@@ -175,34 +198,29 @@ private fun WatchdogConsole(viewModel: WatchdogViewModel) {
                     hasUsageAccess = hasUsageAccess,
                     hasNotificationAccess = hasNotificationAccess,
                     isIgnoringBatteryOpt = isIgnoringBatteryOpt,
-                    isAccessibilityEnabled = isAccessibilityEnabled,
-                    blockedToday = blockedToday,
-                    restrictedApps = restrictedApps,
-                    pendingApprovals = pendingCount,
+                    alertsToday = alertsToday,
+                    flaggedApps = flaggedApps,
+                    needsReviewCount = unreviewedCount,
                     recentIncidents = incidents,
                     onRefreshEnvironment = viewModel::refreshEnvironment,
                     onOpenUsageAccess = viewModel::openUsageAccessSettings,
-                    onOpenNotifications = viewModel::openNotificationSettings,
+                    onOpenNotifications = onRequestNotificationPermission,
                     onOpenBatteryOpt = viewModel::openBatteryOptimizationSettings,
-                    onOpenAccessibility = viewModel::openAccessibilitySettings,
                     onToggleWatchdog = viewModel::toggleWatchdog,
                     onRunScan = viewModel::runManualScan
                 )
                 1 -> AlertsScreen(
                     incidents = incidents,
-                    isAccessibilityEnabled = isAccessibilityEnabled,
-                    onAutoStop = viewModel::autoStopIncident,
-                    onOpenAppSettings = viewModel::openAppSettings,
+                    onManageApp = viewModel::openAppSettings,
                     onDismiss = viewModel::dismissIncident,
-                    onWhitelist = viewModel::whitelistFromIncident
+                    onTrustApp = viewModel::whitelistFromIncident
                 )
                 2 -> AiAdvisorScreen(
                     hasGeminiKey = settings.hasGeminiApiKey,
                     geminiModel = settings.geminiModel,
                     messages = chatMessages,
                     isLoading = isChatLoading,
-                    onSendQuestion = viewModel::sendAdvisorQuestion,
-                    onOpenSettings = { selectedTab = 3 }
+                    onSendQuestion = viewModel::sendAdvisorQuestion
                 )
                 3 -> SettingsScreen(
                     settings = settings,
@@ -213,7 +231,6 @@ private fun WatchdogConsole(viewModel: WatchdogViewModel) {
                     hasUsageAccess = hasUsageAccess,
                     hasNotificationAccess = hasNotificationAccess,
                     isIgnoringBatteryOpt = isIgnoringBatteryOpt,
-                    isAccessibilityEnabled = isAccessibilityEnabled,
                     onSaveApiKey = viewModel::saveGeminiKey,
                     onSelectModel = viewModel::updateGeminiModel,
                     onTestConnection = viewModel::testGeminiConnection,
@@ -221,9 +238,8 @@ private fun WatchdogConsole(viewModel: WatchdogViewModel) {
                     onToggleAdaptivePolling = viewModel::updateAdaptivePolling,
                     onUpdateWakeUpThreshold = viewModel::updateWakeUpThreshold,
                     onOpenUsageAccess = viewModel::openUsageAccessSettings,
-                    onOpenNotifications = viewModel::openNotificationSettings,
+                    onOpenNotifications = onRequestNotificationPermission,
                     onOpenBatteryOpt = viewModel::openBatteryOptimizationSettings,
-                    onOpenAccessibility = viewModel::openAccessibilitySettings,
                     onClearAllLogs = viewModel::clearAllLogs,
                     onToggleWhitelist = viewModel::toggleWhitelistApp
                 )

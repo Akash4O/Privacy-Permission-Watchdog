@@ -54,30 +54,28 @@ import com.privacywatchdog.app.ui.theme.ObsidianColors
 
 private enum class AlertFilter(val label: String) {
     ALL("All"),
-    PENDING("Pending"),
-    RESTRICTED("Restricted"),
-    HIGH_RISK("High Risk")
+    NEEDS_REVIEW("Needs Review"),
+    HIGH_RISK("High Risk"),
+    TRUSTED("Trusted")
 }
 
 @Composable
 fun AlertsScreen(
     incidents: List<SecurityIncidentEntity>,
-    isAccessibilityEnabled: Boolean,
-    onAutoStop: (Long) -> Unit,
-    onOpenAppSettings: (String) -> Unit,
+    onManageApp: (String) -> Unit,
     onDismiss: (Long) -> Unit,
-    onWhitelist: (SecurityIncidentEntity) -> Unit
+    onTrustApp: (SecurityIncidentEntity) -> Unit
 ) {
     var activeFilter by remember { mutableStateOf(AlertFilter.ALL) }
 
     val filtered = remember(incidents, activeFilter) {
         when (activeFilter) {
             AlertFilter.ALL -> incidents
-            AlertFilter.PENDING -> incidents.filter { it.actionTaken == ActionStatus.PENDING_APPROVAL }
-            AlertFilter.RESTRICTED -> incidents.filter { it.isRestricted }
+            AlertFilter.NEEDS_REVIEW -> incidents.filter { it.actionTaken == ActionStatus.ALERTED }
             AlertFilter.HIGH_RISK -> incidents.filter {
                 it.riskLevel == RiskLevel.HIGH || it.riskLevel == RiskLevel.CRITICAL
             }
+            AlertFilter.TRUSTED -> incidents.filter { it.actionTaken == ActionStatus.WHITELISTED }
         }
     }
 
@@ -90,7 +88,7 @@ fun AlertsScreen(
         item {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "Alerts & Approvals",
+                text = "Alerts",
                 style = MaterialTheme.typography.headlineSmall,
                 color = ObsidianColors.TextPrimary
             )
@@ -132,7 +130,7 @@ fun AlertsScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "No incidents match this filter",
+                            text = "No alerts to show here",
                             style = MaterialTheme.typography.bodyMedium,
                             color = ObsidianColors.TextSecondary
                         )
@@ -143,11 +141,9 @@ fun AlertsScreen(
             items(filtered, key = { it.id }) { incident ->
                 ExpandableAlertCard(
                     incident = incident,
-                    isAccessibilityEnabled = isAccessibilityEnabled,
-                    onAutoStop = { onAutoStop(incident.id) },
-                    onOpenAppSettings = { onOpenAppSettings(incident.packageName) },
+                    onManageApp = { onManageApp(incident.packageName) },
                     onDismiss = { onDismiss(incident.id) },
-                    onWhitelist = { onWhitelist(incident) }
+                    onTrustApp = { onTrustApp(incident) }
                 )
             }
         }
@@ -159,19 +155,17 @@ fun AlertsScreen(
 @Composable
 private fun ExpandableAlertCard(
     incident: SecurityIncidentEntity,
-    isAccessibilityEnabled: Boolean,
-    onAutoStop: () -> Unit,
-    onOpenAppSettings: () -> Unit,
+    onManageApp: () -> Unit,
     onDismiss: () -> Unit,
-    onWhitelist: () -> Unit
+    onTrustApp: () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(incident.actionTaken == ActionStatus.PENDING_APPROVAL) }
+    var expanded by remember { mutableStateOf(incident.actionTaken == ActionStatus.ALERTED) }
 
     ObsidianCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { expanded = !expanded },
-        borderColor = if (incident.actionTaken == ActionStatus.PENDING_APPROVAL) {
+        borderColor = if (incident.actionTaken == ActionStatus.ALERTED) {
             ObsidianColors.Amber.copy(alpha = 0.45f)
         } else {
             ObsidianColors.Border
@@ -212,13 +206,11 @@ private fun ExpandableAlertCard(
                     HorizontalDivider(color = ObsidianColors.Border)
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Package: ${incident.packageName}",
+                        text = incident.packageName,
                         style = MaterialTheme.typography.bodySmall,
                         color = ObsidianColors.TextSecondary
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-
-                    // AI Risk Assessment box
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Rounded.AutoAwesome,
@@ -228,22 +220,18 @@ private fun ExpandableAlertCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Risk: ${incident.riskLevel} · Rec: ${incident.aiRecommendation.replace('_', ' ')}",
+                            text = "${incident.riskLevel} Risk",
                             style = MaterialTheme.typography.labelMedium,
                             color = riskColor(incident.riskLevel)
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = incident.aiExplanation.ifBlank { "Background sensor access detected." },
+                        text = incident.aiExplanation.ifBlank {
+                            "Unusual background activity spotted for this app."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = ObsidianColors.TextPrimary
-                    )
-                    Text(
-                        text = "Source: ${incident.analyzedBy}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ObsidianColors.TextMuted,
-                        modifier = Modifier.padding(top = 2.dp)
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -251,33 +239,21 @@ private fun ExpandableAlertCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (isAccessibilityEnabled && incident.actionTaken == ActionStatus.PENDING_APPROVAL) {
-                            Button(
-                                onClick = onAutoStop,
-                                colors = ButtonDefaults.buttonColors(containerColor = ObsidianColors.Crimson),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Auto-Stop")
-                            }
-                        } else {
-                            Button(
-                                onClick = onOpenAppSettings,
-                                colors = ButtonDefaults.buttonColors(containerColor = ObsidianColors.ElectricBlue),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("App Settings")
-                            }
+                        Button(
+                            onClick = onManageApp,
+                            colors = ButtonDefaults.buttonColors(containerColor = ObsidianColors.ElectricBlue),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Manage App")
                         }
-
-                        if (incident.actionTaken == ActionStatus.PENDING_APPROVAL) {
+                        if (incident.actionTaken == ActionStatus.ALERTED) {
                             OutlinedButton(onClick = onDismiss) {
                                 Text("Dismiss")
                             }
                         }
-
                         if (incident.actionTaken != ActionStatus.WHITELISTED) {
-                            TextButton(onClick = onWhitelist) {
-                                Text("Whitelist", color = ObsidianColors.Emerald)
+                            TextButton(onClick = onTrustApp) {
+                                Text("Trust", color = ObsidianColors.Emerald)
                             }
                         }
                     }

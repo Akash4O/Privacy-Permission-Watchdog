@@ -19,7 +19,6 @@ import com.privacywatchdog.app.data.SecurityIncidentEntity
 import com.privacywatchdog.app.data.WatchdogSettings
 import com.privacywatchdog.app.data.WhitelistEntity
 import com.privacywatchdog.app.engine.SafetyBlocklist
-import com.privacywatchdog.app.service.WatchdogAccessibilityService
 import com.privacywatchdog.app.service.WatchdogService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,13 +39,13 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
     val incidents: StateFlow<List<SecurityIncidentEntity>> = dao.observeAllIncidents()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val blockedToday: StateFlow<Int> = dao.observeBlockedSince(startOfTodayMs())
+    val alertsToday: StateFlow<Int> = dao.observeBlockedSince(startOfTodayMs())
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val restrictedApps: StateFlow<Int> = dao.observeRestrictedAppCount()
+    val flaggedApps: StateFlow<Int> = dao.observeRestrictedAppCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val pendingCount: StateFlow<Int> = dao.observePendingCount()
+    val unreviewedCount: StateFlow<Int> = dao.observePendingCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val whitelist: StateFlow<List<WhitelistEntity>> = dao.observeWhitelist()
@@ -64,15 +63,12 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
     private val _isIgnoringBatteryOpt = MutableStateFlow(checkBatteryOptimizationIgnored())
     val isIgnoringBatteryOpt: StateFlow<Boolean> = _isIgnoringBatteryOpt.asStateFlow()
 
-    private val _isAccessibilityEnabled = MutableStateFlow(WatchdogAccessibilityService.isEnabled(app))
-    val isAccessibilityEnabled: StateFlow<Boolean> = _isAccessibilityEnabled.asStateFlow()
-
     private val _chatMessages = MutableStateFlow(
         listOf(
             ChatMessage(
                 id = 1L,
                 isUser = false,
-                text = "Ask me anything about your device's background activity, risky permissions, or privacy status.",
+                text = "Ask me anything about your phone's background activity, risky permissions, or privacy summary.",
                 engineLabel = null
             )
         )
@@ -101,7 +97,12 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
         _hasUsageAccess.value = checkUsageAccess()
         _hasNotificationAccess.value = checkNotificationsEnabled()
         _isIgnoringBatteryOpt.value = checkBatteryOptimizationIgnored()
-        _isAccessibilityEnabled.value = WatchdogAccessibilityService.isEnabled(app)
+    }
+
+    fun completeOnboardingAndStart() {
+        app.settingsRepository.setOnboardingCompleted(true)
+        WatchdogService.start(app)
+        _snackbarMessage.value = "Privacy Watchdog is now protecting your phone."
     }
 
     fun openUsageAccessSettings() {
@@ -126,26 +127,19 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
         runCatching { app.startActivity(intent) }
     }
 
-    fun openAccessibilitySettings() {
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { app.startActivity(intent) }
-    }
-
     fun toggleWatchdog(enabled: Boolean) {
         if (enabled) {
             WatchdogService.start(app)
-            _snackbarMessage.value = "Watchdog protection active."
+            _snackbarMessage.value = "Protection is now on."
         } else {
             WatchdogService.stop(app)
-            _snackbarMessage.value = "Watchdog protection paused."
+            _snackbarMessage.value = "Protection paused."
         }
     }
 
     fun runManualScan() {
         viewModelScope.launch {
-            _snackbarMessage.value = "Scanning background activity & high-risk permissions..."
+            _snackbarMessage.value = "Checking background activity & permissions..."
             val power = app.getSystemService(Context.POWER_SERVICE) as PowerManager
             val cfg = settings.value
             val hits = app.sensorMonitor.scanOnce(
@@ -158,20 +152,9 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
                 if (app.enforcementEngine.handleViolation(hit) != null) count++
             }
             _snackbarMessage.value = if (count == 0) {
-                "All quiet — no new privacy issues detected."
+                "All quiet — no new privacy issues found."
             } else {
-                "Detected $count new incident(s)."
-            }
-        }
-    }
-
-    fun autoStopIncident(incidentId: Long) {
-        viewModelScope.launch {
-            val started = app.enforcementEngine.autoStopIncident(incidentId)
-            _snackbarMessage.value = if (started) {
-                "Opening App Info to Force Stop..."
-            } else {
-                "Enable Accessibility Auto-Stop in Settings or tap Open App Settings."
+                "Found $count new item(s) to review."
             }
         }
     }
@@ -179,7 +162,7 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
     fun openAppSettings(packageName: String) {
         val ok = app.enforcementEngine.openAppSettings(packageName)
         if (!ok) {
-            _snackbarMessage.value = "Could not open App Settings for $packageName."
+            _snackbarMessage.value = "Could not open settings for $packageName."
         }
     }
 
@@ -193,7 +176,7 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
     fun whitelistFromIncident(incident: SecurityIncidentEntity) {
         viewModelScope.launch {
             app.enforcementEngine.whitelistApp(incident.packageName, incident.appName, incident.id)
-            _snackbarMessage.value = "${incident.appName} added to whitelist."
+            _snackbarMessage.value = "${incident.appName} added to trusted apps."
         }
     }
 
@@ -201,10 +184,10 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             if (currentlyWhitelisted) {
                 dao.removeFromWhitelist(appInfo.packageName)
-                _snackbarMessage.value = "${appInfo.appName} removed from whitelist."
+                _snackbarMessage.value = "${appInfo.appName} removed from trusted apps."
             } else {
                 app.enforcementEngine.whitelistApp(appInfo.packageName, appInfo.appName)
-                _snackbarMessage.value = "${appInfo.appName} whitelisted."
+                _snackbarMessage.value = "${appInfo.appName} added to trusted apps."
             }
         }
     }
@@ -212,7 +195,7 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
     fun clearAllLogs() {
         viewModelScope.launch {
             dao.deleteAllIncidents()
-            _snackbarMessage.value = "All incident logs cleared."
+            _snackbarMessage.value = "All activity history cleared."
         }
     }
 
@@ -231,7 +214,7 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
                 id = nextMsgId++,
                 isUser = false,
                 text = reply.text,
-                engineLabel = reply.engineLabel
+                engineLabel = if (reply.engineLabel == "offline-rules") "On-device check" else reply.engineLabel
             )
             _chatMessages.value = _chatMessages.value + aiMsg
             _isChatLoading.value = false
@@ -241,10 +224,10 @@ class WatchdogViewModel(application: Application) : AndroidViewModel(application
     fun saveGeminiKey(rawKey: String) {
         val ok = app.settingsRepository.saveGeminiApiKey(rawKey)
         _connectionStatus.value = if (ok) {
-            if (rawKey.isBlank()) "API key cleared. Offline fallback active."
-            else "API key encrypted and stored on device."
+            if (rawKey.isBlank()) "API key cleared. Using built-in on-device checks."
+            else "API key encrypted and saved on this phone."
         } else {
-            "Secure storage unavailable on this device."
+            "Encrypted storage is unavailable on this device."
         }
     }
 

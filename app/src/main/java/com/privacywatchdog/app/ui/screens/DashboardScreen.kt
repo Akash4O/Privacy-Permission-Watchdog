@@ -64,16 +64,14 @@ fun DashboardScreen(
     hasUsageAccess: Boolean,
     hasNotificationAccess: Boolean,
     isIgnoringBatteryOpt: Boolean,
-    isAccessibilityEnabled: Boolean,
-    blockedToday: Int,
-    restrictedApps: Int,
-    pendingApprovals: Int,
+    alertsToday: Int,
+    flaggedApps: Int,
+    needsReviewCount: Int,
     recentIncidents: List<SecurityIncidentEntity>,
     onRefreshEnvironment: () -> Unit,
     onOpenUsageAccess: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenBatteryOpt: () -> Unit,
-    onOpenAccessibility: () -> Unit,
     onToggleWatchdog: (Boolean) -> Unit,
     onRunScan: () -> Unit
 ) {
@@ -90,7 +88,7 @@ fun DashboardScreen(
     val pulseTransition = rememberInfiniteTransition(label = "shield_pulse")
     val shieldScale by pulseTransition.animateFloat(
         initialValue = 1f,
-        targetValue = if (settings.isMonitoringEnabled) 1.07f else 1f,
+        targetValue = if (settings.isMonitoringEnabled) 1.06f else 1f,
         animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse),
         label = "scale"
     )
@@ -117,13 +115,13 @@ fun DashboardScreen(
                         color = ObsidianColors.TextPrimary
                     )
                     Text(
-                        text = "100% Standalone · Zero Root or PC Setup",
+                        text = "On-device privacy guard",
                         style = MaterialTheme.typography.bodySmall,
                         color = ObsidianColors.TextSecondary
                     )
                 }
                 StatusPill(
-                    text = if (coreReady) "HEALTHY" else "SETUP",
+                    text = if (coreReady) "READY" else "SETUP",
                     accent = if (coreReady) ObsidianColors.Emerald else ObsidianColors.Amber
                 )
             }
@@ -159,17 +157,16 @@ fun DashboardScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = when {
-                                    settings.isMonitoringEnabled && hasUsageAccess -> "Device Protected"
-                                    settings.isMonitoringEnabled -> "Grant Usage Access"
-                                    else -> "Monitoring Paused"
+                                    settings.isMonitoringEnabled && hasUsageAccess -> "Protected"
+                                    settings.isMonitoringEnabled -> "Allow Usage Access"
+                                    else -> "Protection Paused"
                                 },
                                 style = MaterialTheme.typography.titleLarge,
                                 color = activeAccent
                             )
                             Spacer(modifier = Modifier.height(4.dp))
-                            val tierLabel = EnforcementTier.fromInt(settings.defaultEnforcementTier).label
                             Text(
-                                text = "$tierLabel • ${if (settings.adaptivePollingEnabled) "Adaptive 60s/4m" else "60s poll"}",
+                                text = EnforcementTier.fromInt(settings.defaultEnforcementTier).label,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianColors.TextSecondary
                             )
@@ -194,7 +191,7 @@ fun DashboardScreen(
                         ) {
                             Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Scan & Audit")
+                            Text("Check Now")
                         }
                         OutlinedButton(
                             onClick = onRefreshEnvironment,
@@ -209,7 +206,7 @@ fun DashboardScreen(
             }
         }
 
-        // Permissions Health Card
+        // Permissions Health Card (only simple everyday permissions)
         item {
             ObsidianCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -235,35 +232,24 @@ fun DashboardScreen(
                     }
                     HealthStatusRow(
                         title = "Usage Access",
-                        subtitle = "Detect background & screen-off activity",
+                        subtitle = "Spots apps waking up in the background",
                         enabled = hasUsageAccess,
-                        actionLabel = "Grant",
-                        optional = false,
+                        actionLabel = "Allow",
                         onClick = onOpenUsageAccess
                     )
                     HealthStatusRow(
                         title = "Notifications",
-                        subtitle = "Alerts with 1-tap Open App Settings",
+                        subtitle = "Sends alerts with a 1-tap Manage App button",
                         enabled = hasNotificationAccess,
-                        actionLabel = "Enable",
-                        optional = false,
+                        actionLabel = "Allow",
                         onClick = onOpenNotifications
                     )
                     HealthStatusRow(
                         title = "Battery Unrestricted",
-                        subtitle = "Prevent OEMs from stopping Watchdog",
+                        subtitle = "Keeps protection running reliably",
                         enabled = isIgnoringBatteryOpt,
-                        actionLabel = "Exempt",
-                        optional = false,
+                        actionLabel = "Allow",
                         onClick = onOpenBatteryOpt
-                    )
-                    HealthStatusRow(
-                        title = "Accessibility Auto-Stop",
-                        subtitle = "Optional helper for Tier 2 (Settings-only)",
-                        enabled = isAccessibilityEnabled,
-                        actionLabel = "Enable",
-                        optional = true,
-                        onClick = onOpenAccessibility
                     )
                 }
             }
@@ -275,16 +261,16 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                MetricBox("Auto-Stopped", blockedToday.toString(), ObsidianColors.Crimson, Modifier.weight(1f))
-                MetricBox("Flagged Apps", restrictedApps.toString(), ObsidianColors.ElectricBlue, Modifier.weight(1f))
-                MetricBox("Pending", pendingApprovals.toString(), ObsidianColors.Amber, Modifier.weight(1f))
+                MetricBox("Today", alertsToday.toString(), ObsidianColors.ElectricBlue, Modifier.weight(1f))
+                MetricBox("Flagged Apps", flaggedApps.toString(), ObsidianColors.Crimson, Modifier.weight(1f))
+                MetricBox("Needs Review", needsReviewCount.toString(), ObsidianColors.Amber, Modifier.weight(1f))
             }
         }
 
         // Live Activity Feed
         item {
             Text(
-                text = "Live Activity Feed",
+                text = "Recent Activity",
                 style = MaterialTheme.typography.titleMedium,
                 color = ObsidianColors.TextPrimary
             )
@@ -307,7 +293,7 @@ fun DashboardScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "All quiet — no unauthorized background activity detected",
+                            text = "All quiet — no unusual background activity spotted",
                             style = MaterialTheme.typography.bodyMedium,
                             color = ObsidianColors.TextSecondary
                         )
@@ -330,7 +316,6 @@ private fun HealthStatusRow(
     subtitle: String,
     enabled: Boolean,
     actionLabel: String,
-    optional: Boolean,
     onClick: () -> Unit
 ) {
     Row(
@@ -338,24 +323,12 @@ private fun HealthStatusRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = ObsidianColors.TextPrimary
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = ObsidianColors.TextSecondary
-            )
+            Text(title, style = MaterialTheme.typography.labelMedium, color = ObsidianColors.TextPrimary)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ObsidianColors.TextSecondary)
         }
         Spacer(modifier = Modifier.width(8.dp))
         if (enabled) {
             StatusPill("OK", ObsidianColors.Emerald)
-        } else if (optional) {
-            OutlinedButton(onClick = onClick) {
-                Text("Optional")
-            }
         } else {
             OutlinedButton(onClick = onClick) {
                 Text(actionLabel)
