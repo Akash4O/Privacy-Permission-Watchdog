@@ -18,12 +18,10 @@ data class WatchdogSettings(
     val hasGeminiApiKey: Boolean = false
 ) {
     companion object {
-        const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+        const val DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
         val AVAILABLE_MODELS = listOf(
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-2.0-flash",
-            "gemini-2.5-pro"
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash"
         )
     }
 }

@@ -319,7 +319,8 @@ class GeminiSecurityAgent(
 
     private fun callGemini(apiKey: String, model: String, payload: GeminiRequest): ApiOutcome {
         return try {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+            val cleanModel = model.trim().removePrefix("models/")
+            val url = "https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent"
             val bodyJson = json.encodeToString(GeminiRequest.serializer(), payload)
             val request = Request.Builder()
                 .url(url)

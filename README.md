@@ -26,4 +26,4 @@ A **100% standalone**, Play-Store-safe Android privacy app built with **Kotlin**
 ## Optional: Connect Gemini AI
 1. Get a free API key from [Google AI Studio](https://aistudio.google.com/apikey).
 2. Open **Privacy Watchdog → Settings → Advanced: AI Security Advisor (Optional)**.
-3. Paste your key (default model: `gemini-2.5-flash`), tap **Save Key**, and tap **Test Connection**.
+3. Paste your key (default model: `gemini-3.5-flash-lite`), tap **Save Key**, and tap **Test Connection**.
